@@ -4,6 +4,8 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
+import android.widget.TextView;
 import android.provider.Settings;
 import android.widget.Toast;
 import org.json.*;
@@ -19,18 +21,23 @@ final class Updater {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final SharedPreferences prefs;
     private boolean busy,closed,active;
+    private final UpdateTiming timing=new UpdateTiming();
+    private TextView indicator;
+    private String offeredVersion="";
     Updater(Activity a){owner=a;prefs=a.getSharedPreferences("release-check",0);}
-    void resume(){active=true;auto();}
+    void bindStatus(TextView view){indicator=view;status("Версия "+installedVersion()+" · GitHub обновления");}
+    void resume(){active=true;if(timing.due(SystemClock.elapsedRealtime(),true,false,busy))check(false);}
     void pause(){active=false;}
     void close(){closed=true;worker.shutdownNow();}
-    void auto(){if(active&&prefs.getBoolean("enabled",true)&&System.currentTimeMillis()-prefs.getLong("last_check",0)>6*60*60*1000L)check(false);}
+    void auto(){if(active&&timing.due(SystemClock.elapsedRealtime(),false,false,busy))check(false);}
     void menu(){
         if(busy){say("Проверка или скачивание уже выполняется");return;}
-        String enabled=prefs.getBoolean("enabled",true)?"Автопроверка: включена":"Автопроверка: выключена";
-        new AlertDialog.Builder(owner).setTitle("Обновления Pocket Commander").setMessage("Текущая версия: "+installedVersion()+"\nGitHub: "+ReleasePolicy.REPO+"\nПроверка при запуске и каждые 6 часов, пока приложение открыто.")
-            .setItems(new String[]{"Проверить сейчас",enabled,"Установить проверенный APK"},(d,i)->{if(i==0)check(true);if(i==1){prefs.edit().putBoolean("enabled",!prefs.getBoolean("enabled",true)).apply();say(prefs.getBoolean("enabled",true)?"Автопроверка включена":"Автопроверка выключена");}if(i==2)restoreInstall();})
+        new AlertDialog.Builder(owner).setTitle("Обновления · "+installedVersion())
+            .setItems(new String[]{"Принудительно проверить GitHub","Установить проверенное обновление"},(d,i)->{if(i==0)check(true);else restoreInstall();})
             .setNegativeButton("Закрыть",null).show();
     }
+    void force(){check(true);}
+    private void status(String message){if(indicator!=null&&!closed)indicator.setText(message);}
     String installedVersion(){try{return owner.getPackageManager().getPackageInfo(owner.getPackageName(),0).versionName;}catch(Exception e){return "0.0.0";}}
     private HttpsURLConnection open(String url,String accept)throws IOException{
         HttpsURLConnection c=(HttpsURLConnection)new URL(url).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","PocketCommander/"+installedVersion());c.setRequestProperty("Accept",accept);return c;
@@ -38,19 +45,32 @@ final class Updater {
     private JSONObject metadata()throws Exception{
         HttpsURLConnection c=open("https://api.github.com/repos/"+ReleasePolicy.REPO+"/releases/latest","application/vnd.github+json");
         c.setRequestProperty("X-GitHub-Api-Version","2022-11-28");
-        try {if(c.getResponseCode()!=200)throw new IOException("release feed unavailable");try(InputStream in=c.getInputStream()){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>1048576)throw new IOException("metadata too large");b.write(buf,0,n);}return new JSONObject(b.toString("UTF-8"));}}
+        try {int code=c.getResponseCode();if(code!=200)throw new IOException("GitHub HTTP "+code);try(InputStream in=c.getInputStream()){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>1048576)throw new IOException("metadata too large");b.write(buf,0,n);}return new JSONObject(b.toString("UTF-8"));}}
         finally{c.disconnect();}
     }
     void check(boolean manual){
-        if(busy||closed)return;busy=true;
-        // Limit automatic requests even if GitHub is temporarily unavailable. Manual check always allowed.
-        prefs.edit().putLong("last_check",System.currentTimeMillis()).apply();
-        if(manual)say("Проверяю GitHub…");
-        worker.execute(()->{try{ReleasePolicy.Release release=ReleasePolicy.choose(metadata(),installedVersion());owner.runOnUiThread(()->{busy=false;if(closed||!active)return;if(release==null){if(manual)say("Установлена актуальная версия");return;}new AlertDialog.Builder(owner).setTitle("Доступна версия "+release.version).setMessage("Скачать "+String.format(Locale.ROOT,"%.1f МБ",release.size/1048576d)+"? Подпись пакета и SHA-256 будут проверены. Установка потребует подтверждения Android.").setNegativeButton("Позже",null).setPositiveButton("Скачать",(d,w)->download(release)).show();});}
-        catch(Exception e){owner.runOnUiThread(()->{busy=false;if(manual&&!closed)say("Не удалось проверить релиз GitHub. Проверь интернет и наличие релиза.");});}});
+        long now=SystemClock.elapsedRealtime();if(closed||!timing.due(now,true,manual,busy)){if(manual&&busy)say("Проверка или скачивание уже выполняется");return;}
+        busy=true;timing.mark(now);status("Проверяю GitHub · "+installedVersion());if(manual)say("Проверяю GitHub…");
+        worker.execute(()->{
+            try{ReleasePolicy.Release release=ReleasePolicy.choose(metadata(),installedVersion());
+                owner.runOnUiThread(()->{
+                    busy=false;if(closed||!active)return;
+                    if(release==null){status("Версия "+installedVersion()+" актуальна");if(manual)say("Новых версий нет");return;}
+                    status("Доступна версия "+release.version);
+                    // Automatic check/download on every cold start and on demand;
+                    // never loop or force the OS installer past user consent.
+                    if(!manual&&release.version.equals(offeredVersion))return;
+                    offeredVersion=release.version;
+                    File staged=new File(owner.getFilesDir(),"update.apk");
+                    if(staged.exists()&&release.version.equals(prefs.getString("staged_version",""))&&release.sha256.equals(prefs.getString("staged_sha",""))){offerInstall(release.version);return;}
+                    download(release);
+                });
+            }catch(Exception e){final String detail=e instanceof IOException&&e.getMessage()!=null&&e.getMessage().matches("GitHub HTTP [0-9]{3}")?e.getMessage():"Ошибка сети или формата релиза";owner.runOnUiThread(()->{busy=false;if(closed)return;status("Обновления: "+detail);if(manual)say(detail);});}
+        });
     }
+    private void offerInstall(String version){if(closed||!active)return;status("Версия "+version+" готова к установке");new AlertDialog.Builder(owner).setTitle("Доступно обновление "+version).setMessage("APK скачан и проверен. Установить новую версию через системный установщик Android?").setNegativeButton("Позже",null).setPositiveButton("Установить",(d,w)->restoreInstall()).show();}
     private void download(ReleasePolicy.Release release){
-        if(busy||closed)return;busy=true;say("Скачиваю и проверяю обновление");
+        if(busy||closed)return;busy=true;status("Скачиваю "+release.version+"…");say("Скачиваю и проверяю обновление");
         worker.execute(()->{File tmp=new File(owner.getFilesDir(),"update.part.apk"),dest=new File(owner.getFilesDir(),"update.apk");
             try{
                 String url=release.download();HttpsURLConnection c=null;
@@ -73,8 +93,8 @@ final class Updater {
                     if(!tmp.renameTo(dest))throw new IOException("cannot stage");
                     prefs.edit().putString("staged_version",release.version).putString("staged_sha",release.sha256).apply();
                 }finally{if(c!=null)c.disconnect();}
-                owner.runOnUiThread(()->{busy=false;if(!closed&&active)new AlertDialog.Builder(owner).setTitle("Обновление проверено").setMessage("Версия "+release.version+" готова. Установить через системный установщик Android?").setNegativeButton("Позже",null).setPositiveButton("Установить",(d,w)->restoreInstall()).show();});
-            }catch(Exception e){tmp.delete();owner.runOnUiThread(()->{busy=false;if(!closed)say("Обновление отклонено: ошибка скачивания, хэша или подписи.");});}
+                owner.runOnUiThread(()->{busy=false;if(!closed&&active)offerInstall(release.version);});
+            }catch(Exception e){tmp.delete();owner.runOnUiThread(()->{busy=false;offeredVersion="";if(!closed){status("Ошибка проверки APK; повтори вручную");say("Обновление отклонено: ошибка скачивания, хэша или подписи.");}});}
         });
     }
     private static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
