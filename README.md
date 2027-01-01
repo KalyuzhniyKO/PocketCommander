@@ -1,4 +1,4 @@
-# Pocket Commander 0.1.12 — рабочая редакция 01.01.2027
+# Pocket Commander 0.1.13 — рабочая редакция 01.01.2027
 
 Android-клиент для личных компьютеров, без внешнего облачного сервера. Состав: Android APK, кроссплатформенный Pocket Agent (Python), исходники, тесты.
 
@@ -152,3 +152,47 @@ after successful authentication falls back to the share list (or manual share na
 denied). Authentication failure never probes another saved account. Changing the selected address
 clears manually entered credentials; saved profiles remain bound to their exact host in the local vault.
 The displayed IP is not proof of a physical server's identity: verify the intended PC before tapping.
+
+### Revoking an exposed pairing code locally
+
+A pairing QR/code contains a reusable bearer credential. Do not paste it into chat, expose it in screenshots, or share it with other people. If it was exposed, stop the Pocket Agent on that PC and close old pairing windows. In the verified current agent installation, use:
+
+```
+python agent/pocket_agent.py --data PATH rotate-token --confirm-revoke
+python agent/pocket_agent.py --data PATH serve
+python agent/pocket_agent.py --data PATH pair --qr
+```
+
+Use the existing configuration directory and your usual explicitly authorized serve options. Rotation is local-only and refuses if the configured port is occupied or another current agent holds its configuration lock. It preserves the TLS certificate/pin, address, port and name and replaces only the bearer token without displaying it. Every previously paired client must pair again; any still-running older release must be stopped before rotation. If the operation cannot safely preserve file permissions, it refuses. On Android, an unreadable or stale encrypted list of connections is kept unchanged and further writes are blocked; it is not silently reinitialized.
+
+### SFTP (native read-only browser)
+
+Open **SFTP · files**, enter an explicit private IPv4 address, SSH port and username. Tap **Inspect
+server key**; this performs key exchange but intentionally rejects the still-unknown key before any
+user authentication or password. On the trusted PC, independently obtain the fingerprint of the
+matching public host key, for example:
+
+```console
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+```
+
+On Windows OpenSSH the host public keys are normally under
+`C:\ProgramData\ssh\ssh_host_ed25519_key.pub` (use RSA or ECDSA public key if that is the observed
+key type). Compare the complete SHA256 fingerprint and key type; enter the independent fingerprint
+in the app and tap Compare. Do not trust the fingerprint merely because the unverified network server
+presented it. Only after an exact match can you type a password and explicitly connect. The second SSH
+connection verifies the same exact host/port/user and key before authentication; unknown or changed
+keys fail closed. No SSH password or trust record is saved in this release, no keyboard-interactive or
+agent/public-key login, no legacy crypto, and modern strict key exchange is required. IPv4 LAN/Tailscale
+only; DNS/IPv6 are not supported in this first SFTP slice.
+
+Browse home/parent directories, refresh, view names/types/sizes and open supported text files up to 1 MiB.
+At most 500 valid entries are shown; larger directories explicitly indicate truncation, unsafe names
+are skipped, symbolic links are not followed. Literal wildcard/backslash names and Unicode are handled
+without remote glob expansion. Text uses the same built-in paginated UTF-8/UTF-16/explicit Windows-1251
+viewer as SMB. No local or remote file writes, download, edit, delete, shell or command execution are
+implemented. File attributes are checked before/after reading; size/mTime changes are rejected, without
+claiming an atomic snapshot or race-proof symlink defense. The app's text consumption is bounded to
+1 MiB plus a sentinel; JSch stream read-ahead is restricted to one protocol request and can request a
+fixed-size chunk beyond that boundary, not an exact wire-level cap. No preview packet is stored to disk.
+Cancel or leave the app closes the SFTP session and clears the password/preview; reconnect explicitly.

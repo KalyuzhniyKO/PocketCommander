@@ -5,12 +5,13 @@ from pathlib import Path
 import psutil
 from disk_metrics import snapshot as disk_snapshot
 from windows_disk_inventory import inventory as windows_disks
+from token_rotation import instance_guard, rotate_token, RotationError
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-VERSION = "0.1.12"
+VERSION = "0.1.13"
 PRIVATE = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")]
 def private_address(value):
     ip = ipaddress.ip_address(value)
@@ -179,13 +180,23 @@ def main():
     setup=sub.add_parser("init");setup.add_argument("--name",required=True);setup.add_argument("--address",default="127.0.0.1");setup.add_argument("--port",default=8765,type=int)
     run=sub.add_parser("serve");run.add_argument("--allow-lock",action="store_true");run.add_argument("--allow-power",action="store_true");run.add_argument("--discover",action="store_true",help="Announce this private LAN PC via DNS-SD; never advertises token")
     pair=sub.add_parser("pair");pair.add_argument("--qr",action="store_true",help="Show a private QR in a local GUI window; no file or output")
+    rotate=sub.add_parser("rotate-token",help="Replace local pairing token; stop the agent first. All old clients must pair again.")
+    rotate.add_argument("--confirm-revoke",action="store_true",help="Confirm revocation of all existing pairing codes and clients.")
     ns=parser.parse_args()
     if ns.command=="init":
         init(ns.data,ns.name,ns.address,ns.port)
         print("Initialized. Use pair locally to obtain pairing code.")
         return
-    cfg=json.loads((ns.data/"config.json").read_text())
+    if ns.command=="rotate-token":
+        if not ns.confirm_revoke:
+            raise SystemExit("Stop the agent, then run rotate-token --confirm-revoke. ALL existing clients and QR codes will be revoked.")
+        try:rotate_token(ns.data,validate_config)
+        except RotationError as e:raise SystemExit(str(e))
+        except Exception:raise SystemExit("Rotation could not be completed. Inspect the local configuration before restarting; no token was printed.")
+        print("Pairing token replaced. Existing clients and QR codes are no longer valid. Restart the agent and pair again locally.")
+        return
     if ns.command=="pair":
+        cfg=json.loads((ns.data/"config.json").read_text())
         validate_config(cfg,ns.data)
         if ns.qr:
             try:
@@ -197,17 +208,21 @@ def main():
             from pairing_qr import pairing_payload
             print(pairing_payload(cfg))
         return
-    srv=server(cfg,ns.data,ns.allow_lock,ns.allow_power)
-    announcement=None
     try:
-        if ns.discover:
-            from discovery import Announcement
-            announcement=Announcement(cfg,VERSION)
-            print("LAN discovery enabled",flush=True)
-        print("Listening (TLS) on",cfg["address"],cfg["port"],flush=True)
-        srv.serve_forever()
-    except KeyboardInterrupt:pass
-    finally:
-        if announcement is not None:announcement.close()
-        srv.server_close()
+        with instance_guard(ns.data):
+            cfg=json.loads((ns.data/"config.json").read_text())
+            srv=server(cfg,ns.data,ns.allow_lock,ns.allow_power)
+            announcement=None
+            try:
+                if ns.discover:
+                    from discovery import Announcement
+                    announcement=Announcement(cfg,VERSION)
+                    print("LAN discovery enabled",flush=True)
+                print("Listening (TLS) on",cfg["address"],cfg["port"],flush=True)
+                srv.serve_forever()
+            except KeyboardInterrupt:pass
+            finally:
+                if announcement is not None:announcement.close()
+                srv.server_close()
+    except RotationError as e:raise SystemExit(str(e))
 if __name__=="__main__":main()

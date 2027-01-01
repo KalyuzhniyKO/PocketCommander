@@ -9,3 +9,13 @@ and include in DEPENDENCY_DIR. Published Maven SHA-1 ffda31dc7155305dcde40b000f1
 matched the downloaded artifact; pin SHA-256 in android-dependencies.sha256 is mandatory for building.
 The PC QR generator is optional: agent/requirements-qr.txt pins qrcode and Windows-only colorama,
 including official PyPI wheel SHA-256. All required notices are in THIRD_PARTY.
+
+SFTP: com.github.mwiede:jsch:2.28.10 (Java 8 base classes; maintained JSch fork).
+Download official artifact https://repo.maven.apache.org/maven2/com/github/mwiede/jsch/2.28.10/jsch-2.28.10.jar
+and place in the pinned dependency directory. Published Maven SHA-1
+4e8ea1b44dd7c7762fdadf8f857617ab7cf70c63 matched the jar; SHA-256 is in android-dependencies.sha256.
+The existing BC 1.86 lightweight implementations support Ed25519 and curve25519; no added global JCA provider
+or BC/ASN-One version change. Only base classes are included by the existing build process.
+The optional independent loopback SSH test uses Paramiko 4.0.0, bcrypt 5.0.0 and PyNaCl 1.6.0 in an
+isolated test Python environment with cryptography/cffi. Linux x86_64 test wheel hashes in
+tests/requirements-sftp-fixture.txt; these are not app or Agent dependencies.

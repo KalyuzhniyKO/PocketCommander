@@ -28,7 +28,7 @@ class LocalesTest(unittest.TestCase):
         self.assertFalse(used-keys,used-keys)
         self.assertGreaterEqual(len(used),180)
     def test_no_cyrillic_ui_literals(self):
-        for name in ('MainActivity','DiscoveryActivity','SmbActivity','Updater','PocketUi','AppLanguage','LocalizedActivity','PocketTheme'):
+        for name in ('MainActivity','DiscoveryActivity','SmbActivity','SftpActivity','Updater','PocketUi','AppLanguage','LocalizedActivity','PocketTheme'):
             p=ROOT/'android'/'src'/(name+'.java')
             if not p.exists():continue
             for match in LITERAL.finditer(p.read_text()):

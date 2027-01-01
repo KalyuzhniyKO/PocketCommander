@@ -1,0 +1,4 @@
+# Test-only Linux x86_64 wheels, install in isolated fixture environment (with cryptography/cffi).
+paramiko==4.0.0 --hash=sha256:0e20e00ac666503bf0b4eda3b6d833465a2b7aff2e2b3d79a8bba5ef144ee3b9
+bcrypt==5.0.0 --hash=sha256:611f0a17aa4a25a69362dcc299fda5c8a3d4f160e2abb3831041feb77393a14a
+PyNaCl==1.6.0 --hash=sha256:49c336dd80ea54780bcff6a03ee1a476be1612423010472e60af83452aa0f442
