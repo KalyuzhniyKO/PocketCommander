@@ -85,7 +85,7 @@ public class MainActivity extends LocalizedActivity {
     }
     private void appSettings(){
         new AlertDialog.Builder(this).setTitle(getString(R.string.app_settings))
-            .setItems(new String[]{getString(R.string.appearance),getString(R.string.language)},(dialog,which)->{if(which==0)themeSettings();else AppLanguage.show(this);})
+            .setItems(new String[]{getString(R.string.appearance),getString(R.string.language),getString(R.string.vault_manage)},(dialog,which)->{if(which==0)themeSettings();else if(which==1)AppLanguage.show(this);else startActivity(new Intent(this,SmbActivity.class).putExtra(SmbActivity.EXTRA_VAULT,true));})
             .setNegativeButton(getString(R.string.close),null).show();
     }
     private void themeSettings(){

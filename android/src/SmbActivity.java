@@ -32,6 +32,9 @@ public class SmbActivity extends LocalizedActivity {
     private String preferredShare,preferredHost;private boolean choosing;private boolean enumerationFailed;private List<Srvsvc.ShareEntry> availableShares=new ArrayList<>();
     private LinearLayout sharePane, shareRows; private TextView shareSubtitle;
     private ScrollView formScroll; private Button favorite;
+    static final String EXTRA_VAULT="manage_smb_credentials";
+    private SmbVault vault; private SmbVaultCodec.Profile selectedProfile,editingProfile;
+    private TextView selectedCredential; private boolean offerSave,openPreferred;
     private SmbHistory history; private static final String HISTORY_PREFS="smb_targets_v1", HISTORY_KEY="targets";
     private String address,shareName,login,realm,path="";
     private char[] secret; private boolean busy,connected,ascending=true,closed;
@@ -41,11 +44,11 @@ public class SmbActivity extends LocalizedActivity {
     TextView text(String s,int size,int c,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextColor(c);t.setTextSize(size);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     Button button(String s,Runnable task){return ui.button(s,PocketUi.Kind.SECONDARY,task);}
-    EditText field(String hint,boolean pass){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setMinHeight(dp(48));e.setTextColor(ui.palette.FG);e.setHintTextColor(ui.palette.MUTED);e.setInputType(InputType.TYPE_CLASS_TEXT|(pass?InputType.TYPE_TEXT_VARIATION_PASSWORD:0));ui.input(e);ui.add(form,e,8);return e;}
+    EditText field(String hint,boolean pass){EditText e=pass?new EditText(this){@Override public boolean onTextContextMenuItem(int id){if(id==android.R.id.copy||id==android.R.id.cut)return true;return super.onTextContextMenuItem(id);}}:new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setMinHeight(dp(48));e.setTextColor(ui.palette.FG);e.setHintTextColor(ui.palette.MUTED);e.setInputType(InputType.TYPE_CLASS_TEXT|(pass?InputType.TYPE_TEXT_VARIATION_PASSWORD:0));ui.input(e);ui.add(form,e,8);return e;}
     @Override public void onCreate(Bundle b){
         PocketTheme.apply(this);super.onCreate(b);ui=new PocketUi(this);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         root=column();root.setBackgroundColor(ui.palette.BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));if(Build.VERSION.SDK_INT>=30){getWindow().setDecorFitsSystemWindows(false);root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bnd=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());android.graphics.Insets ime=insets.getInsets(WindowInsets.Type.ime());v.setPadding(bnd.left+dp(16),bnd.top+dp(12),bnd.right+dp(16),Math.max(bnd.bottom,ime.bottom)+dp(12));return insets;});}setContentView(root);ui.systemBars();if(Build.VERSION.SDK_INT>=30)root.requestApplyInsets();
-        history=SmbHistory.decode(getSharedPreferences(HISTORY_PREFS,MODE_PRIVATE).getString(HISTORY_KEY,""));
+        vault=new SmbVault(this);history=SmbHistory.decode(getSharedPreferences(HISTORY_PREFS,MODE_PRIVATE).getString(HISTORY_KEY,""));
         form=column();form.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);form.addView(ui.heading(getString(R.string.smb_title),28));form.addView(text(getString(R.string.smb_subtitle),14,ui.palette.MUTED,false));form.addView(button(getString(R.string.smb_history_button),()->showHistory()));host=field(getString(R.string.smb_host),false);String ip=getIntent().getStringExtra("host");if(ip!=null&&MainActivity.privateIp(ip))host.setText(ip);domain=field(getString(R.string.smb_domain),false);user=field(getString(R.string.smb_user),false);password=field(getString(R.string.smb_password),true);password.setSaveEnabled(false);password.setFreezesText(false);
         password.setImeOptions(password.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         showPassword=new CheckBox(this);showPassword.setText(getString(R.string.show_password));showPassword.setTextSize(14);showPassword.setTextColor(ui.palette.FG);
@@ -54,12 +57,24 @@ public class SmbActivity extends LocalizedActivity {
             new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{ui.palette.ACCENT,ui.palette.MUTED}));
         showPassword.setChecked(false);showPassword.setOnCheckedChangeListener((box,checked)->setPasswordVisible(checked));
         setPasswordVisible(false);ui.add(form,showPassword,4);
+        selectedCredential=text("",14,ui.palette.MUTED,false);ui.add(form,selectedCredential,4);
+        ui.add(form,button(getString(R.string.vault_choose),()->chooseProfile()),6);
+        ui.add(form,button(getString(R.string.vault_manage),()->showVault()),6);
+        android.text.TextWatcher watcher=new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence x,int a,int c,int f){}
+            public void onTextChanged(CharSequence x,int a,int b,int c){
+                if(selectedProfile!=null&&(!selectedProfile.host.equals(host.getText().toString().trim())||!selectedProfile.domain.equals(domain.getText().toString().trim())||!selectedProfile.login.equals(user.getText().toString().trim())||password.length()>0))clearSelection();
+            }
+            public void afterTextChanged(android.text.Editable e){}
+        };
+        host.addTextChangedListener(watcher);domain.addTextChangedListener(watcher);user.addTextChangedListener(watcher);password.addTextChangedListener(watcher);
         ui.add(form,ui.button(getString(R.string.smb_list),PocketUi.Kind.PRIMARY,()->connect()),16);ui.add(form,ui.button(getString(R.string.smb_home),PocketUi.Kind.QUIET,()->finish()),8);formScroll=new ScrollView(this);formScroll.setFillViewport(true);formScroll.addView(form);root.addView(formScroll,new LinearLayout.LayoutParams(-1,0,1));
-        sharePane=column();LinearLayout shareBar=new LinearLayout(this);shareBar.addView(button(getString(R.string.refresh),()->enumerate()),new LinearLayout.LayoutParams(0,-2,1));shareBar.addView(button(getString(R.string.smb_more),()->shareOptions()),new LinearLayout.LayoutParams(0,-2,1));shareBar.addView(button(getString(R.string.smb_disconnect),()->disconnect()),new LinearLayout.LayoutParams(0,-2,1));sharePane.addView(shareBar);sharePane.addView(text(getString(R.string.smb_share_title),24,ui.palette.FG,true));shareSubtitle=text("",14,ui.palette.MUTED,false);sharePane.addView(shareSubtitle);ScrollView shareScroll=new ScrollView(this);shareRows=column();shareScroll.addView(shareRows);sharePane.addView(shareScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(sharePane,new LinearLayout.LayoutParams(-1,0,1));sharePane.setVisibility(View.GONE);
+        sharePane=column();LinearLayout shareBar=new LinearLayout(this);shareBar.addView(button(getString(R.string.refresh),()->enumerate()),new LinearLayout.LayoutParams(0,-2,1));shareBar.addView(button(getString(R.string.smb_more),()->shareOptions()),new LinearLayout.LayoutParams(0,-2,1));shareBar.addView(button(getString(R.string.smb_disconnect),()->disconnect()),new LinearLayout.LayoutParams(0,-2,1));sharePane.addView(shareBar);sharePane.addView(button(getString(R.string.smb_history_button),()->switchHistory()));sharePane.addView(text(getString(R.string.smb_share_title),24,ui.palette.FG,true));shareSubtitle=text("",14,ui.palette.MUTED,false);sharePane.addView(shareSubtitle);ScrollView shareScroll=new ScrollView(this);shareRows=column();shareScroll.addView(shareRows);sharePane.addView(shareScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(sharePane,new LinearLayout.LayoutParams(-1,0,1));sharePane.setVisibility(View.GONE);
         browser=column();LinearLayout toolbar=new LinearLayout(this);toolbar.addView(button(getString(R.string.smb_up),()->up()),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button(getString(R.string.refresh),()->browse(path)),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button(getString(R.string.smb_sort),()->{ascending=!ascending;render();}),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button(getString(R.string.smb_disconnect),()->disconnect()),new LinearLayout.LayoutParams(0,-2,1));browser.addView(toolbar);
-        breadcrumb=text("",20,ui.palette.FG,true);breadcrumb.setPadding(dp(4),dp(6),dp(4),dp(2));breadcrumb.setMaxLines(2);browser.addView(breadcrumb);details=text("",13,ui.palette.MUTED,false);details.setPadding(dp(4),0,0,dp(8));browser.addView(details);favorite=button(getString(R.string.smb_favorite),()->toggleCurrentFavorite());browser.addView(favorite);
+        breadcrumb=text("",20,ui.palette.FG,true);breadcrumb.setPadding(dp(4),dp(6),dp(4),dp(2));breadcrumb.setMaxLines(2);browser.addView(breadcrumb);details=text("",13,ui.palette.MUTED,false);details.setPadding(dp(4),0,0,dp(8));browser.addView(details);favorite=button(getString(R.string.smb_favorite),()->toggleCurrentFavorite());browser.addView(favorite);browser.addView(button(getString(R.string.smb_history_button),()->switchHistory()));
         listScroll=new ScrollView(this);rows=column();listScroll.addView(rows);browser.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(browser,new LinearLayout.LayoutParams(-1,0,1));browser.setVisibility(View.GONE);
         state=text(getString(R.string.smb_disconnected),14,ui.palette.ACCENT,false);state.setPadding(dp(3),dp(8),dp(3),0);root.addView(state);
+        if(getIntent().getBooleanExtra(EXTRA_VAULT,false))root.post(()->showVault());
     }
     private void setPasswordVisible(boolean visible){
         if(password==null)return;
@@ -75,7 +90,7 @@ public class SmbActivity extends LocalizedActivity {
     static boolean simple(String s){return SmbHistory.validShare(s);}
     private void saveHistory(){getSharedPreferences(HISTORY_PREFS,MODE_PRIVATE).edit().putString(HISTORY_KEY,history.encode()).apply();}
     private void showHistory(){
-        if(busy||connected||choosing)return;
+        if(busy){state.setText(getString(R.string.smb_wait));return;}if(connected||choosing)return;
         LinearLayout content=column();content.setPadding(dp(16),dp(8),dp(16),dp(8));
         content.addView(text(getString(R.string.smb_history_help),14,ui.palette.MUTED,false));
         ScrollView scroll=new ScrollView(this);scroll.addView(content);
@@ -99,22 +114,120 @@ public class SmbActivity extends LocalizedActivity {
         actions.addView(button(getString(R.string.smb_delete_record),()->{new AlertDialog.Builder(this).setTitle(getString(R.string.smb_delete_record_title)).setMessage(getString(R.string.smb_delete_record_help)).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.delete),(d,w)->{history.remove(t);saveHistory();renderHistory(content,dialog);}).show();}),new LinearLayout.LayoutParams(0,-2,1));card.addView(actions);
     }
     private void selectTarget(SmbHistory.Target t){
-        clearSecret();host.setText(t.host);preferredShare=t.share;preferredHost=t.host;domain.setText("");user.setText("");hidePassword();password.setText("");
-        state.setText(getString(R.string.smb_history_selected, t.share));user.requestFocus();
+        clearSecret();clearSelection();editingProfile=null;host.setText(t.host);preferredShare=t.share;preferredHost=t.host;openPreferred=true;domain.setText("");user.setText("");hidePassword();password.setText("");
+        state.setText(getString(R.string.vault_favorite_selected,t.title()));user.requestFocus();
     }
     private SmbHistory.Target currentTarget(){return new SmbHistory.Target(address,shareName);}
     private void updateFavoriteLabel(){favorite.setText(history.isFavorite(currentTarget())?getString(R.string.smb_favorited):getString(R.string.smb_not_favorited));}
-    private void toggleCurrentFavorite(){if(busy||!connected)return;SmbHistory.Target t=currentTarget();if(!history.setFavorite(t,!history.isFavorite(t))){state.setText(getString(R.string.smb_favorites_limit));return;}saveHistory();updateFavoriteLabel();}
+    private void toggleCurrentFavorite(){if(busy){state.setText(getString(R.string.smb_wait));return;}if(!connected)return;SmbHistory.Target t=currentTarget();if(!history.setFavorite(t,!history.isFavorite(t))){state.setText(getString(R.string.smb_favorites_limit));return;}saveHistory();updateFavoriteLabel();}
 
-    private void connect(){if(busy)return;String ip=host.getText().toString().trim(),u=user.getText().toString().trim();if(!SmbHistory.validHost(ip)||u.isEmpty()||password.length()==0){state.setText(getString(R.string.smb_bad_credentials_input));return;}if(!ip.equals(preferredHost))preferredShare=null;address=ip;login=u;realm=domain.getText().toString().trim();clearSecret();secret=password.getText().toString().toCharArray();hidePassword();password.setText("");enumerate();}
+    private void clearSelection(){selectedProfile=null;if(selectedCredential!=null)selectedCredential.setText("");if(showPassword!=null)showPassword.setEnabled(true);}
+    private void switchHistory(){
+        if(busy){state.setText(getString(R.string.smb_wait));return;}
+        if(!connected&&!choosing){showHistory();return;}
+        new AlertDialog.Builder(this).setTitle(getString(R.string.smb_connections)).setMessage(getString(R.string.vault_switch_help))
+            .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.open),(d,w)->{disconnect();showHistory();}).show();
+    }
+    private AlertDialog secure(AlertDialog dialog){dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();return dialog;}
+    private void chooseProfile(){
+        if(busy){state.setText(getString(R.string.smb_wait));return;}if(connected||choosing)return;
+        String target=host.getText().toString().trim();
+        if(!SmbVaultCodec.validHost(target)){state.setText(getString(R.string.vault_enter_host));return;}
+        List<SmbVaultCodec.Profile> profiles=vault.matching(target);
+        if(profiles.isEmpty()){state.setText(getString(R.string.vault_none_host));return;}
+        String[] names=new String[profiles.size()];for(int i=0;i<names.length;i++)names[i]=profiles.get(i).title();
+        secure(new AlertDialog.Builder(this).setTitle(getString(R.string.vault_choose)).setItems(names,(d,i)->{
+            SmbVaultCodec.Profile p=profiles.get(i);
+            secure(new AlertDialog.Builder(this).setTitle(getString(R.string.vault_use))
+                .setMessage(getString(R.string.vault_use_help,p.title()))
+                .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.vault_use),(x,w)->{
+                    if(!p.host.equals(host.getText().toString().trim()))return;
+                    clearSelection();editingProfile=null;hidePassword();password.setText("");domain.setText(p.domain);user.setText(p.login);
+                    selectedProfile=p;showPassword.setEnabled(false);selectedCredential.setText(getString(R.string.vault_selected,p.title()));
+                }).create());
+        }).setNegativeButton(getString(R.string.cancel),null).create());
+    }
+    private void showVault(){
+        if(busy){state.setText(getString(R.string.smb_wait));return;}if(connected||choosing)return;
+        SmbVault.Listing listing=vault.list();LinearLayout content=column();content.setPadding(dp(16),dp(8),dp(16),dp(8));
+        content.addView(text(getString(R.string.vault_help),14,ui.palette.MUTED,false));
+        if(listing.profiles.isEmpty()&&listing.damaged.isEmpty())ui.add(content,text(getString(R.string.vault_empty),16,ui.palette.MUTED,false),10);
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.vault_manage)).setView(scroll).setNegativeButton(getString(R.string.close),null).create();
+        ui.add(content,ui.button(getString(R.string.vault_add),PocketUi.Kind.PRIMARY,()->{
+            dialog.dismiss();clearSelection();editingProfile=null;openPreferred=false;preferredHost=null;preferredShare=null;
+            host.setText("");domain.setText("");user.setText("");hidePassword();password.setText("");
+            state.setText(getString(R.string.vault_add_help));host.requestFocus();
+        }),10);
+        for(SmbVaultCodec.Profile p:listing.profiles){
+            LinearLayout card=column();card.setPadding(dp(10),dp(6),dp(10),dp(6));card.setBackground(ui.shape(ui.palette.CARD,12,ui.palette.BORDER));ui.add(content,card,10);
+            card.addView(text(p.title(),16,ui.palette.FG,true));
+            ui.row(card,8,button(getString(R.string.vault_edit),()->secure(new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.vault_edit)).setMessage(getString(R.string.vault_edit_help,p.title()))
+                .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.vault_edit),(d,w)->{
+                    dialog.dismiss();clearSelection();editingProfile=p;openPreferred=false;preferredShare=null;preferredHost=null;
+                    host.setText(p.host);domain.setText(p.domain);user.setText(p.login);hidePassword();password.setText("");password.requestFocus();state.setText(getString(R.string.vault_add_help));
+                }).create())),button(getString(R.string.delete),()->deleteProfile(dialog,p.id,p.title())));
+        }
+        for(String id:listing.damaged)ui.add(content,button(getString(R.string.vault_damaged)+" "+id.substring(0,8)+" · "+getString(R.string.delete),()->deleteProfile(dialog,id,getString(R.string.vault_damaged)+" "+id.substring(0,8))),10);
+        secure(dialog);
+    }
+    private void deleteProfile(AlertDialog parent,String id,String name){
+        secure(new AlertDialog.Builder(this).setTitle(getString(R.string.delete)).setMessage(getString(R.string.vault_delete_help,name))
+            .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.delete),(d,w)->{
+                if(vault.remove(id)){if(selectedProfile!=null&&selectedProfile.id.equals(id))clearSelection();if(editingProfile!=null&&editingProfile.id.equals(id))editingProfile=null;parent.dismiss();showVault();}
+                else state.setText(getString(R.string.vault_error));
+            }).create());
+    }
+    private void connect(){
+        if(busy){state.setText(getString(R.string.smb_wait));return;}
+        String ip=host.getText().toString().trim(),u=user.getText().toString().trim(),d=domain.getText().toString().trim();
+        if(!SmbHistory.validHost(ip)||u.isEmpty()||(selectedProfile==null&&password.length()==0)){state.setText(getString(R.string.smb_bad_credentials_input));return;}
+        if(!ip.equals(preferredHost)){preferredShare=null;openPreferred=false;}
+        clearSecret();
+        SmbVaultCodec.Profile selected=selectedProfile;
+        offerSave=selected==null;
+        if(selected!=null){
+            try{if(!selected.host.equals(ip)||!selected.login.equals(u)||!selected.domain.equals(d))throw new SecurityException("Profile changed");secret=vault.load(selected,ip);}
+            catch(Exception e){clearSelection();state.setText(getString(R.string.vault_error));return;}
+        }else{
+            secret=new char[password.length()];password.getText().getChars(0,password.length(),secret,0);
+        }
+        address=ip;login=u;realm=d;clearSelection();hidePassword();password.setText("");enumerate();
+    }
+    private void afterLogin(){
+        if(!offerSave){openPreferredIfRequested();return;}offerSave=false;
+        if(!SmbVaultCodec.validHost(address)||!SmbVaultCodec.validText(login,false)||!SmbVaultCodec.validText(realm,true)||secret==null||secret.length>SmbVaultCodec.MAX_PASSWORD){openPreferredIfRequested();return;}
+        SmbVaultCodec.Profile duplicate=vault.duplicate(address,realm,login),replace=editingProfile!=null?editingProfile:duplicate;
+        editingProfile=null;
+        if(duplicate!=null&&replace!=null&&!duplicate.id.equals(replace.id)){state.setText(getString(R.string.vault_duplicate));openPreferredIfRequested();return;}
+        final SmbVaultCodec.Profile profile=replace==null?SmbVaultCodec.create(address,realm,login):new SmbVaultCodec.Profile(replace.id,address,realm,login);
+        AlertDialog prompt=new AlertDialog.Builder(this).setTitle(getString(replace!=null?R.string.vault_replace:R.string.vault_save))
+            .setMessage(getString(replace!=null?R.string.vault_replace_help:R.string.vault_save_help,profile.title()))
+            .setNegativeButton(getString(R.string.vault_not_now),null).setPositiveButton(getString(R.string.vault_save),(d,w)->{
+                if(secret==null||closed||!choosing||!profile.host.equals(address)||!profile.login.equals(login)||!profile.domain.equals(realm))return;
+                try{vault.save(profile,replace,secret);Toast.makeText(this,getString(R.string.vault_saved),Toast.LENGTH_SHORT).show();}
+                catch(Exception e){Toast.makeText(this,getString(R.string.vault_error),Toast.LENGTH_LONG).show();}
+            }).create();
+        prompt.setOnDismissListener(d->{if(!closed&&!isFinishing())openPreferredIfRequested();});secure(prompt);
+    }
+    private void openPreferredIfRequested(){
+        if(!openPreferred||!choosing||secret==null||busy)return;openPreferred=false;
+        if(address.equals(preferredHost)&&simple(preferredShare))openShare(preferredShare);
+    }
     private void enumerate(){
         if(busy||secret==null)return;busy=true;state.setText(getString(R.string.smb_list_loading));
-        final char[] pwd=secret.clone();worker.execute(()->{boolean authenticated=false;List<Srvsvc.ShareEntry> found=null;try(SMBClient client=new SMBClient(config());Connection conn=client.connect(address);Session session=conn.authenticate(new AuthenticationContext(login,pwd,realm))){
-            authenticated=true;found=SmbShareCatalog.list(session);
+        final char[] pwd=secret.clone();worker.execute(()->{boolean authenticated=false,account=false;List<Srvsvc.ShareEntry> found=null;try(SMBClient client=new SMBClient(config());Connection conn=client.connect(address);Session session=conn.authenticate(new AuthenticationContext(login,pwd,realm))){
+            authenticated=true;account=!session.getSessionContext().isGuest()&&!session.getSessionContext().isAnonymous();found=SmbShareCatalog.list(session);
         }catch(Exception e){found=null;}finally{Arrays.fill(pwd,'\0');}
-        final boolean loggedIn=authenticated;final List<Srvsvc.ShareEntry> result=found;
-        runOnUiThread(()->{if(closed||isFinishing())return;busy=false;if(result!=null){availableShares=new ArrayList<>(result);enumerationFailed=false;showShares();state.setText(getString(R.string.smb_list_success));}else if(loggedIn){availableShares.clear();enumerationFailed=true;showShares();state.setText(getString(R.string.smb_list_failed));}else{disconnect();state.setText(getString(R.string.smb_auth_failed));}});
+        final boolean loggedIn=authenticated,verifiedAccount=account;final List<Srvsvc.ShareEntry> result=found;
+        runOnUiThread(()->{if(closed||isFinishing())return;busy=false;if(!verifiedAccount)offerSave=false;if(result!=null){availableShares=new ArrayList<>(result);enumerationFailed=false;showShares();state.setText(getString(R.string.smb_list_success));afterLogin();}else if(loggedIn){availableShares.clear();enumerationFailed=true;showShares();state.setText(getString(R.string.smb_list_failed));afterLogin();}else{authenticationFailed();}});
         });
+    }
+    private void authenticationFailed(){
+        String previousShare=preferredShare,previousHost=preferredHost;boolean previousOpen=openPreferred;SmbVaultCodec.Profile pendingEdit=editingProfile;
+        disconnect();preferredShare=previousShare;preferredHost=previousHost;openPreferred=previousOpen;editingProfile=pendingEdit;
+        state.setText(getString(R.string.smb_auth_failed));password.requestFocus();
     }
     private void showShares(){
         connected=false;choosing=true;shareName=null;currentFiles.clear();formScroll.setVisibility(View.GONE);browser.setVisibility(View.GONE);sharePane.setVisibility(View.VISIBLE);
@@ -132,7 +245,7 @@ public class SmbActivity extends LocalizedActivity {
     private String join(String base,String name){return base.isEmpty()?name:base+"\\"+name;}
     private void up(){if(busy||!connected)return;if(path.isEmpty()){showShares();state.setText(getString(R.string.smb_choose_share));return;}int i=path.lastIndexOf('\\');browse(i<0?"":path.substring(0,i));}
     private void clearSecret(){if(secret!=null){Arrays.fill(secret,'\0');secret=null;}}
-    private void disconnect(){if(busy){state.setText(getString(R.string.smb_wait));return;}connected=false;choosing=false;clearSecret();hidePassword();password.setText("");availableShares.clear();shareRows.removeAllViews();currentFiles.clear();rows.removeAllViews();formScroll.setVisibility(View.VISIBLE);sharePane.setVisibility(View.GONE);browser.setVisibility(View.GONE);state.setText(getString(R.string.smb_logged_out));}
+    private void disconnect(){if(busy){state.setText(getString(R.string.smb_wait));return;}connected=false;choosing=false;offerSave=false;openPreferred=false;editingProfile=null;preferredHost=null;preferredShare=null;clearSelection();clearSecret();hidePassword();password.setText("");availableShares.clear();shareRows.removeAllViews();currentFiles.clear();rows.removeAllViews();formScroll.setVisibility(View.VISIBLE);sharePane.setVisibility(View.GONE);browser.setVisibility(View.GONE);state.setText(getString(R.string.smb_logged_out));}
     private static boolean dir(FileIdBothDirectoryInformation f){return (f.getFileAttributes()&0x10)!=0;}
     private void browse(String target){if(busy||secret==null)return;busy=true;state.setText(getString(R.string.smb_opening));worker.execute(()->{try{
         SmbDirectoryLimit.Result<FileIdBothDirectoryInformation> result=session(s->SmbDirectoryReader.list(s,target));

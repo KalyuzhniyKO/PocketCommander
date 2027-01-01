@@ -1,4 +1,4 @@
-# Pocket Commander 0.1.8 — рабочая редакция 01.01.2027
+# Pocket Commander 0.1.9 — рабочая редакция 01.01.2027
 
 Android-клиент для личных компьютеров, без внешнего облачного сервера. Состав: Android APK, кроссплатформенный Pocket Agent (Python), исходники, тесты.
 
@@ -73,3 +73,24 @@ python agent/pocket_agent.py --data PATH pair
 ### Карта и исправления 0.1.8
 
 Карта показывает телефон, текущую локальную сеть, подтверждённый IPv4-шлюз и найденные устройства; это логический снимок, не физическая топология. Исправлен подтверждённый на Redmi вылет из-за обращения к WindowInsetsController до создания DecorView. Усилены ограничения PC-агента, проверка APK, обработка SMB и зависимостей.
+
+### SMB favorites and local credentials (0.1.9)
+
+Favorites and recent connections continue to store only the IP and share name. Selecting one prepares
+the exact target; after an explicit SMB sign-in Pocket Commander opens that share directly.
+If access is denied, the share list remains available. Existing bookmarks are not reset.
+
+Settings → Credentials manages local SMB profiles. Add or edit a profile by entering credentials,
+signing in successfully, and explicitly accepting the save prompt. Refusing or dismissing the prompt
+does not close the current session. Stored profiles are bound to their exact canonical private IPv4
+target and account; select a matching profile, verify the computer, and press the sign-in button.
+The profile password is never populated into the visual password field. Changing the address or
+account clears the selected profile. Encrypted passwords cannot be displayed or exported.
+
+Storage uses AES-256-GCM with a generated random IV and a non-exportable Android Keystore key,
+authenticating the record version, SMB protocol, profile ID, exact host and account metadata.
+IP/domain/login are local metadata; the password is encrypted. No password is saved to history,
+clipboard, or backups. If the key or record cannot be read, use manual sign-in; no fallback plaintext
+storage or automatic vault reset is performed. Deleting a profile deletes only its local record,
+not bookmarks or remote data. Local storage protection is not protection against a compromised or
+rooted device, and an IP address alone does not authenticate a server's physical identity.
