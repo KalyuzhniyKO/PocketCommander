@@ -14,7 +14,9 @@ cd "$(dirname "$0")"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/jars" "$work/dex" dist
-java -jar "$ECJ_JAR" -8 -proc:none -classpath "$ANDROID_JAR:$(printf '%s:' "$DEPENDENCY_DIR"/*.jar)" -d "$work/classes" android/src/*.java
+"$BUILD_TOOLS/aapt2" compile --dir android/res -o "$work/res.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml --java "$work/generated" -o "$work/base.apk" "$work/res.zip"
+java -jar "$ECJ_JAR" -8 -proc:none -classpath "$ANDROID_JAR:$(printf '%s:' "$DEPENDENCY_DIR"/*.jar)" -d "$work/classes" android/src/*.java "$work/generated/com/pocketcommander/mobile/R.java"
 python3 - "$DEPENDENCY_DIR" "$work/jars" <<'PY'
 import sys,zipfile
 from pathlib import Path
@@ -24,8 +26,6 @@ for n in names:
   for i in src.infolist():
    if i.filename.endswith('.class') and not i.filename.startswith('META-INF/') and i.filename!='module-info.class': dst.writestr(i.filename,src.read(i))
 PY
-"$BUILD_TOOLS/aapt2" compile --dir android/res -o "$work/res.zip"
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml -o "$work/base.apk" "$work/res.zip"
 find "$work/classes" -name '*.class' -print0 | xargs -0 "$BUILD_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$work/dex" "$work/jars/"*.jar
 python3 - "$work" <<'PY'
 from pathlib import Path

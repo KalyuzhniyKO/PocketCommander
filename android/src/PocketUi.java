@@ -6,6 +6,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -18,13 +21,11 @@ import android.widget.TextView;
 
 /** Native view design tokens and responsive layout shared by the dashboard and discovery. */
 final class PocketUi {
-    static final int BG=Color.rgb(12,20,30), CARD=Color.rgb(22,34,48), SURFACE=Color.rgb(30,45,60),
-            BORDER=Color.rgb(52,70,86), FG=Color.rgb(238,245,249), MUTED=Color.rgb(167,187,200),
-            ACCENT=Color.rgb(101,231,196), INK=Color.rgb(8,35,31), WARNING=Color.rgb(255,209,129),
-            DANGER=Color.rgb(255,171,174);
     enum Kind { PRIMARY, SECONDARY, QUIET, DANGER }
     private final Activity owner;
-    PocketUi(Activity owner){this.owner=owner;}
+    final PocketPalette palette;
+    final boolean dark;
+    PocketUi(Activity owner){this.owner=owner;dark=PocketTheme.dark(owner);palette=PocketPalette.forDark(dark);}
     int dp(float n){return Math.round(n*owner.getResources().getDisplayMetrics().density);}
     LinearLayout column(){LinearLayout l=new LinearLayout(owner);l.setOrientation(LinearLayout.VERTICAL);return l;}
     TextView text(String title,int size,int color,boolean bold){
@@ -33,7 +34,7 @@ final class PocketUi {
         return t;
     }
     TextView heading(String title,int size){
-        TextView t=text(title,size,FG,true);
+        TextView t=text(title,size,palette.FG,true);
         if(Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);
         return t;
     }
@@ -42,18 +43,35 @@ final class PocketUi {
         if(stroke!=0)d.setStroke(dp(1),stroke);return d;
     }
     LinearLayout card(){
-        LinearLayout c=column();c.setBackground(shape(CARD,20,BORDER));c.setPadding(dp(16),dp(16),dp(16),dp(16));return c;
+        LinearLayout c=column();c.setBackground(shape(palette.CARD,16,palette.BORDER));c.setPadding(dp(16),dp(16),dp(16),dp(16));return c;
     }
     Button button(String title,Kind kind,Runnable r){
         Button b=new Button(owner);b.setText(title);b.setAllCaps(false);b.setTextSize(14);b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        int fill=kind==Kind.PRIMARY?ACCENT:kind==Kind.SECONDARY?SURFACE:kind==Kind.DANGER?CARD:Color.TRANSPARENT;
-        int fg=kind==Kind.PRIMARY?INK:kind==Kind.DANGER?DANGER:kind==Kind.SECONDARY?FG:ACCENT;
-        int stroke=kind==Kind.SECONDARY?BORDER:kind==Kind.DANGER?DANGER:0;
-        GradientDrawable content=shape(fill,12,stroke),mask=shape(Color.WHITE,12,0);
-        b.setBackgroundTintList(null);b.setBackground(new RippleDrawable(ColorStateList.valueOf(kind==Kind.PRIMARY?0x3008201C:0x3074E9CB),content,mask));
+        int fill=kind==Kind.PRIMARY?palette.ACCENT:kind==Kind.SECONDARY?palette.SURFACE:kind==Kind.DANGER?palette.CARD:Color.TRANSPARENT;
+        int fg=kind==Kind.PRIMARY?palette.INK:kind==Kind.DANGER?palette.DANGER:kind==Kind.SECONDARY?palette.FG:palette.ACCENT;
+        int stroke=kind==Kind.SECONDARY?palette.BORDER:kind==Kind.DANGER?palette.DANGER:0;
+        GradientDrawable content=shape(fill,10,stroke),mask=shape(Color.WHITE,10,0);
+        b.setBackgroundTintList(null);b.setBackground(new RippleDrawable(ColorStateList.valueOf(kind==Kind.PRIMARY?(dark?0x30102438:0x30FFFFFF):(dark?0x3091C8FF:0x26125BB4)),content,mask));
         b.setTextColor(fg);b.setElevation(0);b.setStateListAnimator(null);b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(dp(48));b.setMinimumWidth(dp(48));
         b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setOnClickListener(v->r.run());return b;
+    }
+    void input(EditText field){
+        StateListDrawable background=new StateListDrawable();
+        background.addState(new int[]{android.R.attr.state_focused},shape(palette.SURFACE,10,palette.ACCENT));
+        background.addState(new int[]{},shape(palette.SURFACE,10,palette.BORDER));
+        field.setBackgroundTintList(null);field.setBackground(background);
+        field.setTextColor(palette.FG);field.setHintTextColor(palette.MUTED);
+        field.setMinHeight(dp(48));field.setPadding(dp(12),dp(10),dp(12),dp(10));
+    }
+    ImageView fileIcon(boolean folder){
+        ImageView icon=new ImageView(owner);
+        int res=owner.getResources().getIdentifier(folder?"pocket_folder":"pocket_file","drawable",owner.getPackageName());
+        icon.setImageResource(res==0?(folder?android.R.drawable.ic_menu_agenda:android.R.drawable.ic_menu_save):res);
+        icon.setImageTintList(ColorStateList.valueOf(folder?palette.ACCENT:palette.MUTED));
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return icon;
     }
     void add(LinearLayout parent,View child,int gap){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(gap);parent.addView(child,p);
@@ -70,11 +88,18 @@ final class PocketUi {
         }
         add(parent,line,gap);
     }
+    void systemBars(){
+        owner.getWindow().setStatusBarColor(palette.BG);owner.getWindow().setNavigationBarColor(palette.BG);
+        if(Build.VERSION.SDK_INT>=30){
+            int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            android.view.WindowInsetsController controller=owner.getWindow().getInsetsController();
+            if(controller!=null)controller.setSystemBarsAppearance(dark?0:flags,flags);
+        }else owner.getWindow().getDecorView().setSystemUiVisibility(dark?0:(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+    }
     /** A single scrollable content column capped on wide windows, respecting Android 15 system insets. */
     LinearLayout page(){
-        owner.getWindow().setStatusBarColor(BG);owner.getWindow().setNavigationBarColor(BG);
-        owner.getWindow().getDecorView().setSystemUiVisibility(0);
-        FrameLayout frame=new FrameLayout(owner);frame.setBackgroundColor(BG);
+        systemBars();
+        FrameLayout frame=new FrameLayout(owner);frame.setBackgroundColor(palette.BG);
         if(Build.VERSION.SDK_INT>=30){
             owner.getWindow().setDecorFitsSystemWindows(false);
             frame.setOnApplyWindowInsetsListener((v,insets)->{
@@ -89,10 +114,10 @@ final class PocketUi {
         LinearLayout content=column();int width=owner.getResources().getConfiguration().screenWidthDp;
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(width>=760?dp(680):-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         center.addView(content,p);
-        owner.setContentView(frame);if(Build.VERSION.SDK_INT>=30)frame.requestApplyInsets();return content;
+        owner.setContentView(frame);systemBars();if(Build.VERSION.SDK_INT>=30)frame.requestApplyInsets();return content;
     }
     void addBadge(LinearLayout parent,String title,int foreground,int gap){
-        TextView t=text(title,12,foreground,true);t.setPadding(dp(10),dp(6),dp(10),dp(6));t.setBackground(shape(SURFACE,20,0));
+        TextView t=text(title,12,foreground,true);t.setPadding(dp(10),dp(6),dp(10),dp(6));t.setBackground(shape(palette.SURFACE,20,0));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.topMargin=dp(gap);parent.addView(t,p);
     }
 }

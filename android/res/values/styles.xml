@@ -1,11 +1,51 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <style name="AppTheme" parent="PocketLightTheme"/>
+    <style name="PocketLightTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F4F5F7</item>
+        <item name="android:navigationBarColor">#F4F5F7</item>
+        <item name="android:windowBackground">#F4F5F7</item>
+        <item name="android:colorBackground">#FFFFFF</item>
+        <item name="android:colorAccent">#125BB4</item>
+        <item name="android:colorControlNormal">#50555F</item>
+        <item name="android:textColorPrimary">#202124</item>
+        <item name="android:textColorSecondary">#50555F</item>
+        <item name="android:textColorHint">#50555F</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:alertDialogTheme">@style/PocketLightDialog</item>
+    </style>
+    <style name="PocketDarkTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:statusBarColor">#0C141E</item>
-        <item name="android:navigationBarColor">#0C141E</item>
-        <item name="android:colorAccent">#65E7C4</item>
-        <item name="android:windowBackground">#0C141E</item>
+        <item name="android:statusBarColor">#17181B</item>
+        <item name="android:navigationBarColor">#17181B</item>
+        <item name="android:windowBackground">#17181B</item>
+        <item name="android:colorBackground">#222326</item>
+        <item name="android:colorAccent">#91C8FF</item>
+        <item name="android:colorControlNormal">#B6B9C1</item>
+        <item name="android:textColorPrimary">#F4F5F7</item>
+        <item name="android:textColorSecondary">#B6B9C1</item>
+        <item name="android:textColorHint">#B6B9C1</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:alertDialogTheme">@style/PocketDarkDialog</item>
+    </style>
+    <style name="PocketLightDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorBackground">#FFFFFF</item>
+        <item name="android:colorAccent">#125BB4</item>
+        <item name="android:textColorPrimary">#202124</item>
+        <item name="android:textColorSecondary">#50555F</item>
+        <item name="android:textColorHint">#50555F</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="PocketDarkDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#222326</item>
+        <item name="android:colorAccent">#91C8FF</item>
+        <item name="android:textColorPrimary">#F4F5F7</item>
+        <item name="android:textColorSecondary">#B6B9C1</item>
+        <item name="android:textColorHint">#B6B9C1</item>
+        <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

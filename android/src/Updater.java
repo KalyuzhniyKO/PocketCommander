@@ -25,16 +25,16 @@ final class Updater {
     private TextView indicator;
     private String offeredVersion="";
     Updater(Activity a){owner=a;prefs=a.getSharedPreferences("release-check",0);}
-    void bindStatus(TextView view){indicator=view;status("Версия "+installedVersion()+" · GitHub обновления");}
+    void bindStatus(TextView view){indicator=view;status(owner.getString(R.string.update_installed, installedVersion()));}
     void resume(){active=true;if(timing.due(SystemClock.elapsedRealtime(),true,false,busy))check(false);}
     void pause(){active=false;}
     void close(){closed=true;worker.shutdownNow();}
     void auto(){if(active&&timing.due(SystemClock.elapsedRealtime(),false,false,busy))check(false);}
     void menu(){
-        if(busy){say("Проверка или скачивание уже выполняется");return;}
-        new AlertDialog.Builder(owner).setTitle("Обновления · "+installedVersion())
-            .setItems(new String[]{"Принудительно проверить GitHub","Установить проверенное обновление"},(d,i)->{if(i==0)check(true);else restoreInstall();})
-            .setNegativeButton("Закрыть",null).show();
+        if(busy){say(owner.getString(R.string.update_busy));return;}
+        new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_menu_title, installedVersion()))
+            .setItems(new String[]{owner.getString(R.string.update_force),owner.getString(R.string.update_install_verified)},(d,i)->{if(i==0)check(true);else restoreInstall();})
+            .setNegativeButton(owner.getString(R.string.close),null).show();
     }
     void force(){check(true);}
     private void status(String message){if(indicator!=null&&!closed)indicator.setText(message);}
@@ -49,14 +49,14 @@ final class Updater {
         finally{c.disconnect();}
     }
     void check(boolean manual){
-        long now=SystemClock.elapsedRealtime();if(closed||!timing.due(now,true,manual,busy)){if(manual&&busy)say("Проверка или скачивание уже выполняется");return;}
-        busy=true;timing.mark(now);status("Проверяю GitHub · "+installedVersion());if(manual)say("Проверяю GitHub…");
+        long now=SystemClock.elapsedRealtime();if(closed||!timing.due(now,true,manual,busy)){if(manual&&busy)say(owner.getString(R.string.update_busy));return;}
+        busy=true;timing.mark(now);status(owner.getString(R.string.update_checking, installedVersion()));if(manual)say(owner.getString(R.string.update_checking_toast));
         worker.execute(()->{
             try{ReleasePolicy.Release release=ReleasePolicy.choose(metadata(),installedVersion());
                 owner.runOnUiThread(()->{
                     busy=false;if(closed||!active)return;
-                    if(release==null){status("Версия "+installedVersion()+" актуальна");if(manual)say("Новых версий нет");return;}
-                    status("Доступна версия "+release.version);
+                    if(release==null){status(owner.getString(R.string.update_current, installedVersion()));if(manual)say(owner.getString(R.string.update_none));return;}
+                    status(owner.getString(R.string.update_available, release.version));
                     // Automatic check/download on every cold start and on demand;
                     // never loop or force the OS installer past user consent.
                     if(!manual&&release.version.equals(offeredVersion))return;
@@ -65,12 +65,12 @@ final class Updater {
                     if(staged.exists()&&release.version.equals(prefs.getString("staged_version",""))&&release.sha256.equals(prefs.getString("staged_sha",""))){offerInstall(release.version);return;}
                     download(release);
                 });
-            }catch(Exception e){final String detail=e instanceof IOException&&e.getMessage()!=null&&e.getMessage().matches("GitHub HTTP [0-9]{3}")?e.getMessage():"Ошибка сети или формата релиза";owner.runOnUiThread(()->{busy=false;if(closed)return;status("Обновления: "+detail);if(manual)say(detail);});}
+            }catch(Exception e){final String detail=e instanceof IOException&&e.getMessage()!=null&&e.getMessage().matches("GitHub HTTP [0-9]{3}")?e.getMessage():owner.getString(R.string.update_network_error);owner.runOnUiThread(()->{busy=false;if(closed)return;status(owner.getString(R.string.update_error, detail));if(manual)say(detail);});}
         });
     }
-    private void offerInstall(String version){if(closed||!active)return;status("Версия "+version+" готова к установке");new AlertDialog.Builder(owner).setTitle("Доступно обновление "+version).setMessage("APK скачан и проверен. Установить новую версию через системный установщик Android?").setNegativeButton("Позже",null).setPositiveButton("Установить",(d,w)->restoreInstall()).show();}
+    private void offerInstall(String version){if(closed||!active)return;status(owner.getString(R.string.update_ready, version));new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_offer, version)).setMessage(owner.getString(R.string.update_offer_message)).setNegativeButton(owner.getString(R.string.update_later),null).setPositiveButton(owner.getString(R.string.update_install),(d,w)->restoreInstall()).show();}
     private void download(ReleasePolicy.Release release){
-        if(busy||closed)return;busy=true;status("Скачиваю "+release.version+"…");say("Скачиваю и проверяю обновление");
+        if(busy||closed)return;busy=true;status(owner.getString(R.string.update_downloading, release.version));say(owner.getString(R.string.update_checking_download));
         worker.execute(()->{File tmp=new File(owner.getFilesDir(),"update.part.apk"),dest=new File(owner.getFilesDir(),"update.apk");
             try{
                 String url=release.download();HttpsURLConnection c=null;
@@ -94,7 +94,7 @@ final class Updater {
                     prefs.edit().putString("staged_version",release.version).putString("staged_sha",release.sha256).apply();
                 }finally{if(c!=null)c.disconnect();}
                 owner.runOnUiThread(()->{busy=false;if(!closed&&active)offerInstall(release.version);});
-            }catch(Exception e){tmp.delete();owner.runOnUiThread(()->{busy=false;offeredVersion="";if(!closed){status("Ошибка проверки APK; повтори вручную");say("Обновление отклонено: ошибка скачивания, хэша или подписи.");}});}
+            }catch(Exception e){tmp.delete();owner.runOnUiThread(()->{busy=false;offeredVersion="";if(!closed){status(owner.getString(R.string.update_verify_failed));say(owner.getString(R.string.update_rejected));}});}
         });
     }
     private static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
@@ -112,21 +112,21 @@ final class Updater {
     }
     private void restoreInstall(){
         if(busy||closed)return;File apk=new File(owner.getFilesDir(),"update.apk");String version=prefs.getString("staged_version",""),sha=prefs.getString("staged_sha","");
-        if(!apk.exists()||sha.length()!=64){say("Сначала скачай новую версию");return;}
+        if(!apk.exists()||sha.length()!=64){say(owner.getString(R.string.update_download_first));return;}
         busy=true;worker.execute(()->{try{
             MessageDigest d=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(apk)){byte[] b=new byte[65536];int n;long count=0;while((n=in.read(b))!=-1){count+=n;if(count>ReleasePolicy.MAX_APK)throw new IOException();d.update(b,0,n);}}
             if(!hex(d.digest()).equals(sha))throw new SecurityException();verifyApk(apk,version);
             owner.runOnUiThread(()->{busy=false;if(closed||!active)return;install();});
-        }catch(Exception e){owner.runOnUiThread(()->{busy=false;if(!closed)say("Файл обновления отсутствует, повреждён или уже не новее.");});}});
+        }catch(Exception e){owner.runOnUiThread(()->{busy=false;if(!closed)say(owner.getString(R.string.update_file_invalid));});}});
     }
     private void install(){
         if(!owner.getPackageManager().canRequestPackageInstalls()){
-            new AlertDialog.Builder(owner).setTitle("Разрешение Android").setMessage("Открой настройки и разреши Pocket Commander устанавливать обновления. Затем в меню обновлений выбери «Установить проверенный APK».").setNegativeButton("Отмена",null)
-                .setPositiveButton("Настройки",(d,w)->{try{owner.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+owner.getPackageName())));}catch(Exception e){say("Открой настройки установки приложений вручную.");}}).show();return;
+            new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_permission)).setMessage(owner.getString(R.string.update_permission_help)).setNegativeButton(owner.getString(R.string.cancel),null)
+                .setPositiveButton(owner.getString(R.string.settings),(d,w)->{try{owner.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+owner.getPackageName())));}catch(Exception e){say(owner.getString(R.string.update_permission_manual));}}).show();return;
         }
         Uri uri=Uri.parse("content://"+UpdateProvider.AUTH+"/update.apk");
-        Intent intent=new Intent(Intent.ACTION_VIEW);intent.setDataAndType(uri,"application/vnd.android.package-archive");intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);intent.setClipData(ClipData.newRawUri("Pocket Commander update",uri));
-        try{owner.startActivity(intent);}catch(Exception e){say("Системный установщик недоступен.");}
+        Intent intent=new Intent(Intent.ACTION_VIEW);intent.setDataAndType(uri,"application/vnd.android.package-archive");intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);intent.setClipData(ClipData.newRawUri(owner.getString(R.string.update_clip),uri));
+        try{owner.startActivity(intent);}catch(Exception e){say(owner.getString(R.string.update_installer_unavailable));}
     }
     private void say(String text){if(!closed)Toast.makeText(owner,text,Toast.LENGTH_LONG).show();}
 }

@@ -24,8 +24,7 @@ import java.security.cert.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-public class MainActivity extends Activity {
-    static final int BG=PocketUi.BG, CARD=PocketUi.CARD, FG=PocketUi.FG, MUTED=PocketUi.MUTED, GREEN=PocketUi.ACCENT;
+public class MainActivity extends LocalizedActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool=Executors.newFixedThreadPool(4);
     private JSONArray devices=new JSONArray();
@@ -35,7 +34,7 @@ public class MainActivity extends Activity {
     private boolean active,refreshing; private Updater updater;
     private long generation;
     private final Runnable ticker=new Runnable(){public void run(){if(active){refresh();updater.auto();main.postDelayed(this,15000);}}};
-    @Override public void onCreate(Bundle saved){super.onCreate(saved);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);load();updater=new Updater(this);build();}
+    @Override public void onCreate(Bundle saved){PocketTheme.apply(this);super.onCreate(saved);load();updater=new Updater(this);build();}
     @Override protected void onResume(){super.onResume();active=true;updater.resume();main.removeCallbacks(ticker);ticker.run();}
     @Override protected void onPause(){active=false;updater.pause();main.removeCallbacks(ticker);super.onPause();}
     @Override protected void onDestroy(){updater.close();pool.shutdownNow();super.onDestroy();}
@@ -53,79 +52,95 @@ public class MainActivity extends Activity {
         if(!ks.containsAlias("pocket-v1")){KeyGenerator k=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");k.init(new KeyGenParameterSpec.Builder("pocket-v1",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());k.generateKey();}
         return (SecretKey)ks.getKey("pocket-v1",null);
     }
-    private void load(){try{String v=getPreferences(0).getString("devices",null);if(v==null)return;byte[] b=Base64.decode(v,Base64.NO_WRAP);if(b.length<29)throw new Exception();Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Arrays.copyOfRange(b,0,12)));devices=new JSONArray(new String(c.doFinal(Arrays.copyOfRange(b,12,b.length)),StandardCharsets.UTF_8));for(int i=0;i<devices.length();i++)validate(devices.getJSONObject(i));}catch(Exception e){devices=new JSONArray();Toast.makeText(this,"Список подключений недоступен. Подключите ПК заново.",Toast.LENGTH_LONG).show();}}
-    private boolean save(JSONArray value){try{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());byte[] cipher=c.doFinal(value.toString().getBytes(StandardCharsets.UTF_8));ByteArrayOutputStream b=new ByteArrayOutputStream();b.write(c.getIV());b.write(cipher);if(!getPreferences(0).edit().putString("devices",Base64.encodeToString(b.toByteArray(),Base64.NO_WRAP)).commit())throw new Exception();devices=value;return true;}catch(Exception ex){Toast.makeText(this,"Не удалось безопасно сохранить подключение",Toast.LENGTH_LONG).show();return false;}}
+    private void load(){try{String v=getPreferences(0).getString("devices",null);if(v==null)return;byte[] b=Base64.decode(v,Base64.NO_WRAP);if(b.length<29)throw new Exception();Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Arrays.copyOfRange(b,0,12)));devices=new JSONArray(new String(c.doFinal(Arrays.copyOfRange(b,12,b.length)),StandardCharsets.UTF_8));for(int i=0;i<devices.length();i++)validate(devices.getJSONObject(i));}catch(Exception e){devices=new JSONArray();Toast.makeText(this,getString(R.string.main_connections_unavailable),Toast.LENGTH_LONG).show();}}
+    private boolean save(JSONArray value){try{Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());byte[] cipher=c.doFinal(value.toString().getBytes(StandardCharsets.UTF_8));ByteArrayOutputStream b=new ByteArrayOutputStream();b.write(c.getIV());b.write(cipher);if(!getPreferences(0).edit().putString("devices",Base64.encodeToString(b.toByteArray(),Base64.NO_WRAP)).commit())throw new Exception();devices=value;return true;}catch(Exception ex){Toast.makeText(this,getString(R.string.main_save_failed),Toast.LENGTH_LONG).show();return false;}}
     int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     private void build(){
         ui=new PocketUi(this);root=ui.page();
-        ui.add(root,ui.text("POCKET COMMANDER",12,GREEN,true),0);
-        ui.add(root,ui.heading("Мои компьютеры",28),8);
-        ui.add(root,ui.text("Локальная сеть · защищённое управление",14,MUTED,false),5);
+        ui.add(root,ui.text("POCKET COMMANDER",12,ui.palette.ACCENT,true),0);
+        ui.add(root,ui.heading(getString(R.string.main_title),28),8);
+        ui.add(root,ui.text(getString(R.string.main_subtitle),14,ui.palette.MUTED,false),5);
+        ui.add(root,ui.button(getString(R.string.settings),PocketUi.Kind.QUIET,this::appSettings),6);
 
         LinearLayout summary=ui.card();
-        ui.add(summary,ui.text("СОСТОЯНИЕ УСТРОЙСТВ",12,MUTED,true),0);
-        headline=ui.text("",19,FG,true);ui.add(summary,headline,8);
-        ui.row(summary,12,ui.button("+ Добавить ПК",PocketUi.Kind.PRIMARY,this::pair),
-            ui.button("Найти в сети",PocketUi.Kind.SECONDARY,()->startActivityForResult(new Intent(this,DiscoveryActivity.class),31)));
+        ui.add(summary,ui.text(getString(R.string.main_status_heading),12,ui.palette.MUTED,true),0);
+        headline=ui.text("",19,ui.palette.FG,true);ui.add(summary,headline,8);
+        ui.row(summary,12,ui.button(getString(R.string.main_add_pc_plus),PocketUi.Kind.PRIMARY,this::pair),
+            ui.button(getString(R.string.main_discover),PocketUi.Kind.SECONDARY,()->startActivityForResult(new Intent(this,DiscoveryActivity.class),31)));
         ui.add(root,summary,20);
 
-        ui.row(root,14,ui.button("Обновить статусы",PocketUi.Kind.QUIET,this::refresh),
-            ui.button("Файлы SMB",PocketUi.Kind.SECONDARY,()->startActivity(new Intent(this,SmbActivity.class))));
-        ui.add(root,ui.heading("Подключённые ПК",18),22);
+        ui.row(root,14,ui.button(getString(R.string.main_refresh_status),PocketUi.Kind.QUIET,this::refresh),
+            ui.button(getString(R.string.main_smb),PocketUi.Kind.SECONDARY,()->startActivity(new Intent(this,SmbActivity.class))));
+        ui.add(root,ui.heading(getString(R.string.main_paired_pc),18),22);
         list=ui.column();ui.add(root,list,10);renderInitial();
 
         LinearLayout update=ui.card();
-        ui.add(update,ui.heading("Обновления",16),0);
-        TextView updateLine=ui.text("",13,MUTED,false);updater.bindStatus(updateLine);
+        ui.add(update,ui.heading(getString(R.string.main_updates),16),0);
+        TextView updateLine=ui.text("",13,ui.palette.MUTED,false);updater.bindStatus(updateLine);
         updateLine.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);ui.add(update,updateLine,8);
-        ui.row(update,10,ui.button("Проверить обновление",PocketUi.Kind.SECONDARY,()->updater.force()),
-            ui.button("Настройки",PocketUi.Kind.QUIET,()->updater.menu()));
+        ui.row(update,10,ui.button(getString(R.string.main_check_update),PocketUi.Kind.SECONDARY,()->updater.force()),
+            ui.button(getString(R.string.update_settings),PocketUi.Kind.QUIET,()->updater.menu()));
         ui.add(root,update,20);
+    }
+    private void appSettings(){
+        new AlertDialog.Builder(this).setTitle(getString(R.string.app_settings))
+            .setItems(new String[]{getString(R.string.appearance),getString(R.string.language)},(dialog,which)->{if(which==0)themeSettings();else AppLanguage.show(this);})
+            .setNegativeButton(getString(R.string.close),null).show();
+    }
+    private void themeSettings(){
+        String current=PocketTheme.mode(this);
+        new AlertDialog.Builder(this).setTitle(getString(R.string.appearance))
+            .setSingleChoiceItems(new String[]{getString(R.string.system_choice),getString(R.string.light_theme),getString(R.string.dark_theme)},ThemeMode.index(current),(dialog,which)->{
+                String next=ThemeMode.modeAt(which);dialog.dismiss();
+                if(next.equals(current))return;
+                if(PocketTheme.save(this,next))recreate();
+                else Toast.makeText(this,getString(R.string.settings_save_failed),Toast.LENGTH_LONG).show();
+            }).setNegativeButton(getString(R.string.close),null).show();
     }
     private void renderInitial(){
         list.removeAllViews();
-        headline.setText(devices.length()==0?"Нет подключённых ПК":"Подключено: "+devices.length()+" · проверка статусов");
+        headline.setText(devices.length()==0?getString(R.string.main_no_pcs):getString(R.string.main_pcs_checking, devices.length()));
         if(devices.length()==0){
             LinearLayout card=ui.card();
-            ui.addBadge(card,"ПЕРВОЕ ПОДКЛЮЧЕНИЕ",GREEN,0);
-            ui.add(card,ui.text("Добавь свой первый компьютер",20,FG,true),12);
-            ui.add(card,ui.text("Запусти Pocket Agent на компьютере. Создай код подключения и добавь ПК вручную или найди его в сети.",14,MUTED,false),8);
-            ui.add(card,ui.text("Файлы SMB доступны отдельно, без Pocket Agent.",13,MUTED,false),12);
+            ui.addBadge(card,getString(R.string.main_first_pair),ui.palette.ACCENT,0);
+            ui.add(card,ui.text(getString(R.string.main_add_first),20,ui.palette.FG,true),12);
+            ui.add(card,ui.text(getString(R.string.main_pair_help),14,ui.palette.MUTED,false),8);
+            ui.add(card,ui.text(getString(R.string.main_smb_help),13,ui.palette.MUTED,false),12);
             ui.add(list,card,0);
-        }else for(int i=0;i<devices.length();i++)try{ui.add(list,card(devices.getJSONObject(i),null,"Ожидает проверки",i),i==0?0:10);}catch(Exception ignored){}
+        }else for(int i=0;i<devices.length();i++)try{ui.add(list,card(devices.getJSONObject(i),null,getString(R.string.main_pending),i),i==0?0:10);}catch(Exception ignored){}
     }
     private void pair(){pair(null,0);}
-    private void pair(String expectedIp,int expectedPort){EditText input=new EditText(this);input.setHint("Код из Pocket Agent");input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSingleLine(true);AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Добавить ПК").setMessage((expectedIp==null?"":"Найден "+expectedIp+":"+expectedPort+". " )+"Скопируй код, созданный командой pair на собственном ПК. Не отправляй код в чаты.").setView(input).setNegativeButton("Отмена",null).setPositiveButton("Добавить",null).create();dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(w->{try{String txt=input.getText().toString().trim();if(txt.length()>4096)throw new Exception();JSONObject d=new JSONObject(new String(Base64.decode(txt,Base64.URL_SAFE),StandardCharsets.UTF_8));validate(d);if(expectedIp!=null&&(!expectedIp.equals(d.getString("address"))||expectedPort!=d.getInt("port")))throw new Exception("address mismatch");
-        JSONArray next=new JSONArray();for(int i=0;i<devices.length();i++){JSONObject old=devices.getJSONObject(i);if(!(old.getString("address").equals(d.getString("address"))&&old.getInt("port")==d.getInt("port")))next.put(old);}if(next.length()>=20)throw new Exception();next.put(d);if(save(next)){dialog.dismiss();generation++;refreshing=false;renderInitial();refresh();}}catch(Exception e){input.setError("Некорректный код подключения");}}));dialog.show();}
+    private void pair(String expectedIp,int expectedPort){EditText input=new EditText(this);input.setHint(getString(R.string.main_code_hint));input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSingleLine(true);ui.input(input);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.main_add_pc)).setMessage((expectedIp==null?getString(R.string.main_pair_instructions):getString(R.string.main_pair_found, expectedIp,expectedPort,getString(R.string.main_pair_instructions)))).setView(input).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.add),null).create();dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(w->{try{String txt=input.getText().toString().trim();if(txt.length()>4096)throw new Exception();JSONObject d=new JSONObject(new String(Base64.decode(txt,Base64.URL_SAFE),StandardCharsets.UTF_8));validate(d);if(expectedIp!=null&&(!expectedIp.equals(d.getString("address"))||expectedPort!=d.getInt("port")))throw new Exception("address mismatch");
+        JSONArray next=new JSONArray();for(int i=0;i<devices.length();i++){JSONObject old=devices.getJSONObject(i);if(!(old.getString("address").equals(d.getString("address"))&&old.getInt("port")==d.getInt("port")))next.put(old);}if(next.length()>=20)throw new Exception();next.put(d);if(save(next)){dialog.dismiss();generation++;refreshing=false;renderInitial();refresh();}}catch(Exception e){input.setError(getString(R.string.main_invalid_pair));}}));dialog.show();}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==31&&result==RESULT_OK&&data!=null){String ip=data.getStringExtra("pair_address");int port=data.getIntExtra("pair_port",0);if(ip!=null&&privateIp(ip)&&port>=1024&&port<=65535)pair(ip,port);}}
-    private void remove(int index){new AlertDialog.Builder(this).setTitle("Удалить подключение?").setMessage("На компьютере ничего не будет удалено.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{JSONArray next=new JSONArray();for(int i=0;i<devices.length();i++)if(i!=index)next.put(devices.optJSONObject(i));if(save(next)){generation++;refreshing=false;renderInitial();refresh();}}).show();}
+    private void remove(int index){new AlertDialog.Builder(this).setTitle(getString(R.string.main_remove_title)).setMessage(getString(R.string.main_remove_message)).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.delete),(d,w)->{JSONArray next=new JSONArray();for(int i=0;i<devices.length();i++)if(i!=index)next.put(devices.optJSONObject(i));if(save(next)){generation++;refreshing=false;renderInitial();refresh();}}).show();}
     private LinearLayout card(JSONObject d,JSONObject m,String error,int index){
         LinearLayout l=ui.card();
-        TextView name=ui.text(d.optString("name"),21,FG,true);ui.add(l,name,0);
-        ui.add(l,ui.text(d.optString("address")+":"+d.optInt("port"),13,MUTED,false),5);
-        String status=m==null?(error==null?"Ожидает проверки":error):"В сети";
-        ui.addBadge(l,status,m==null?PocketUi.WARNING:GREEN,10);
+        TextView name=ui.text(d.optString("name"),21,ui.palette.FG,true);ui.add(l,name,0);
+        ui.add(l,ui.text(d.optString("address")+":"+d.optInt("port"),13,ui.palette.MUTED,false),5);
+        String status=m==null?(error==null?getString(R.string.main_pending):error):getString(R.string.main_online);
+        ui.addBadge(l,status,m==null?ui.palette.WARNING:ui.palette.ACCENT,10);
         if(m!=null){
-            String os=m.optString("os","");if(!os.isEmpty())ui.add(l,ui.text(os,13,MUTED,false),8);
+            String os=m.optString("os","");if(!os.isEmpty())ui.add(l,ui.text(os,13,ui.palette.MUTED,false),8);
             double cpu=m.optDouble("cpu_percent",Double.NaN);
-            if(Double.isFinite(cpu)&&cpu>=0&&cpu<=100)metric(l,"Процессор",Math.round(cpu)+" %",cpu);
-            longMetric(l,"Память",m.optLong("ram_used",-1),m.optLong("ram_total",-1));
-            longMetric(l,"Диск",m.optLong("disk_used",-1),m.optLong("disk_total",-1));
+            if(Double.isFinite(cpu)&&cpu>=0&&cpu<=100)metric(l,getString(R.string.main_cpu),getString(R.string.main_percent, Math.round(cpu)),cpu);
+            longMetric(l,getString(R.string.main_ram),m.optLong("ram_used",-1),m.optLong("ram_total",-1));
+            longMetric(l,getString(R.string.main_disk),m.optLong("disk_used",-1),m.optLong("disk_total",-1));
             long uptime=m.optLong("uptime_s",-1);int count=m.optInt("cpu_count",0);
             if(uptime>=0||count>0){
-                String info=(uptime>=0?"Работает "+uptime/86400+" д. "+uptime%86400/3600+" ч.":"");
-                if(count>0)info+=(info.isEmpty()?"":" · ")+count+" лог. CPU";
-                ui.add(l,ui.text(info,13,MUTED,false),12);
+                String info=(uptime>=0?getString(R.string.main_uptime, uptime/86400,uptime%86400/3600):"");
+                if(count>0)info+=(info.isEmpty()?"":" · ")+getString(R.string.main_logical_cpu, count);
+                ui.add(l,ui.text(info,13,ui.palette.MUTED,false),12);
             }
             double battery=m.optDouble("battery_percent",Double.NaN);
-            if(Double.isFinite(battery)&&battery>=0&&battery<=100)ui.add(l,ui.text("Батарея "+Math.round(battery)+" %"+(m.optBoolean("battery_plugged")?" · питание":""),13,MUTED,false),6);
-        }else if(!"Ожидает проверки".equals(status)){
-            ui.add(l,ui.text("Устройство может быть выключено, вне сети или недоступно по сохранённому адресу.",13,MUTED,false),8);
+            if(Double.isFinite(battery)&&battery>=0&&battery<=100)ui.add(l,ui.text((m.optBoolean("battery_plugged")?getString(R.string.main_battery_powered, Math.round(battery)):getString(R.string.main_battery, Math.round(battery))),13,ui.palette.MUTED,false),6);
+        }else if(!getString(R.string.main_pending).equals(status)){
+            ui.add(l,ui.text(getString(R.string.main_unreachable_help),13,ui.palette.MUTED,false),8);
         }
-        Button files=ui.button("Открыть файлы",PocketUi.Kind.SECONDARY,()->startActivity(new Intent(this,SmbActivity.class).putExtra("host",d.optString("address"))));
-        files.setContentDescription("Открыть файлы: "+d.optString("name"));
-        Button menu=ui.button("Действия",PocketUi.Kind.QUIET,()->deviceMenu(d,m,index));
-        menu.setContentDescription("Действия: "+d.optString("name"));ui.row(l,14,files,menu);
+        Button files=ui.button(getString(R.string.main_open_files),PocketUi.Kind.SECONDARY,()->startActivity(new Intent(this,SmbActivity.class).putExtra("host",d.optString("address"))));
+        files.setContentDescription(getString(R.string.main_open_files_named, d.optString("name")));
+        Button menu=ui.button(getString(R.string.main_actions),PocketUi.Kind.QUIET,()->deviceMenu(d,m,index));
+        menu.setContentDescription(getString(R.string.main_actions_named, d.optString("name")));ui.row(l,14,files,menu);
         return l;
     }
     private void deviceMenu(JSONObject d,JSONObject m,int index){
@@ -133,57 +148,57 @@ public class MainActivity extends Activity {
         JSONArray actions=m==null?null:m.optJSONArray("actions");
         if(actions!=null)for(int i=0;i<actions.length();i++){
             String action=actions.optString(i);
-            String title="lock".equals(action)?"Заблокировать экран":"restart".equals(action)?"Перезагрузить ПК":"poweroff".equals(action)?"Выключить ПК":null;
+            String title="lock".equals(action)?getString(R.string.main_lock):"restart".equals(action)?getString(R.string.main_restart):"poweroff".equals(action)?getString(R.string.main_poweroff):null;
             if(title!=null&&!commands.contains(action)){commands.add(action);labels.add(title);}
         }
-        labels.add("Убрать подключение");commands.add("remove");
+        labels.add(getString(R.string.main_remove_pc));commands.add("remove");
         new AlertDialog.Builder(this).setTitle(d.optString("name")).setItems(labels.toArray(new String[0]),(dialog,which)->{
             String command=commands.get(which);
             if("remove".equals(command))remove(index);
             else control(d,command,labels.get(which));
-        }).setNegativeButton("Закрыть",null).show();
+        }).setNegativeButton(getString(R.string.close),null).show();
     }
     private void longMetric(LinearLayout l,String name,long used,long total){
         if(total<=0||used<0||used>total)return;
-        metric(l,name,String.format(Locale.ROOT,"%.1f / %.1f ГиБ",used/1073741824d,total/1073741824d),100d*used/total);
+        metric(l,name,getString(R.string.main_gib, used/1073741824d,total/1073741824d),100d*used/total);
     }
     private void metric(LinearLayout l,String name,String value,double percentage){
-        TextView text=ui.text(name+"  ·  "+value,14,FG,true);ui.add(l,text,12);
+        TextView text=ui.text(name+"  ·  "+value,14,ui.palette.FG,true);ui.add(l,text,12);
         ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         p.setMax(100);p.setProgress((int)Math.max(0,Math.min(100,percentage)));
-        p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-        p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(PocketUi.BORDER));
+        p.setProgressTintList(android.content.res.ColorStateList.valueOf(ui.palette.ACCENT));
+        p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(ui.palette.BORDER));
         p.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(8));lp.topMargin=dp(6);l.addView(p,lp);
     }
     private void refresh(){
         if(refreshing||isFinishing())return;
-        if(devices.length()==0){headline.setText("Нет подключённых ПК");return;}
+        if(devices.length()==0){headline.setText(getString(R.string.main_no_pcs));return;}
         refreshing=true;final long id=++generation;final JSONArray snapshot=devices;final int n=snapshot.length();
         final JSONObject[] values=new JSONObject[n];final String[] errors=new String[n];
         final java.util.concurrent.atomic.AtomicInteger left=new java.util.concurrent.atomic.AtomicInteger(n);
-        headline.setText("Проверяю "+n+" устройств…");
+        headline.setText(getString(R.string.main_checking_devices, n));
         for(int j=0;j<n;j++){final int index=j;pool.execute(()->{
             try{values[index]=request(snapshot.getJSONObject(index),"/v1/status",false);}
-            catch(Exception e){errors[index]="Нет ответа";}
+            catch(Exception e){errors[index]=getString(R.string.main_no_response);}
             if(left.decrementAndGet()==0)main.post(()->{
                 if(id!=generation||isFinishing())return;
                 refreshing=false;list.removeAllViews();int online=0;
                 for(int k=0;k<n;k++){if(values[k]!=null)online++;ui.add(list,card(snapshot.optJSONObject(k),values[k],errors[k],k),k==0?0:10);}
-                headline.setText("В сети "+online+" из "+n+" · "+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date()));
+                headline.setText(getString(R.string.main_online_summary, online,n,java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT,getResources().getConfiguration().getLocales().get(0)).format(new Date())));
             });
         });}
     }
     private void control(JSONObject d,String action,String title){
         boolean power=!"lock".equals(action);
-        new AlertDialog.Builder(this).setTitle(title+" — "+d.optString("name")+"?")
-        .setMessage(power?"Несохранённая работа может быть потеряна. Проверь, что этот ПК сейчас свободен.":"Приложения продолжат работу; потребуется местная разблокировка.")
-        .setNegativeButton("Отмена",null).setPositiveButton(title,(x,w)->{
-          if(power)new AlertDialog.Builder(this).setTitle("Подтверди ещё раз").setMessage(title+" именно "+d.optString("name")+" ("+d.optString("address")+")?").setNegativeButton("Отмена",null).setPositiveButton("Подтверждаю",(q,z)->executeAction(d,action)).show();
+        new AlertDialog.Builder(this).setTitle(getString(R.string.main_action_title, title,d.optString("name")))
+        .setMessage(power?getString(R.string.main_power_warning):getString(R.string.main_lock_warning))
+        .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(title,(x,w)->{
+          if(power)new AlertDialog.Builder(this).setTitle(getString(R.string.main_confirm_again)).setMessage(getString(R.string.main_confirm_action, title,d.optString("name"),d.optString("address"))).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.main_confirm),(q,z)->executeAction(d,action)).show();
           else executeAction(d,action);
         }).show();
     }
-    private void executeAction(JSONObject d,String action){pool.execute(()->{String msg;try{msg=request(d,"/v1/"+action,true).optBoolean("accepted")?"Команда принята ПК. Фактическое состояние проверяется отдельно.":"Команда не принята";}catch(Exception e){msg="Команда не подтверждена. Не повторяй автоматически; проверь состояние ПК.";}final String result=msg;main.post(()->Toast.makeText(this,result,Toast.LENGTH_LONG).show());});}
+    private void executeAction(JSONObject d,String action){pool.execute(()->{String msg;try{msg=request(d,"/v1/"+action,true).optBoolean("accepted")?getString(R.string.main_command_accepted):getString(R.string.main_command_rejected);}catch(Exception e){msg=getString(R.string.main_command_unknown);}final String result=msg;main.post(()->Toast.makeText(this,result,Toast.LENGTH_LONG).show());});}
     private static JSONObject request(JSONObject d,String path,boolean post)throws Exception{
         validate(d);byte[] expected=new byte[32];String pin=d.getString("pin");for(int i=0;i<32;i++)expected[i]=(byte)Integer.parseInt(pin.substring(i*2,i*2+2),16);
         X509TrustManager tm=new X509TrustManager(){public void checkClientTrusted(X509Certificate[] c,String a)throws CertificateException{throw new CertificateException();}public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}public void checkServerTrusted(X509Certificate[] chain,String auth)throws CertificateException{try{if(chain==null||chain.length!=1)throw new CertificateException();chain[0].checkValidity();if(!MessageDigest.isEqual(expected,MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded())))throw new CertificateException("Certificate changed");}catch(GeneralSecurityException e){throw new CertificateException(e);}}};
