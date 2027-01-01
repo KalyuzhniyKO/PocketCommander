@@ -89,16 +89,34 @@ final class PocketUi {
         add(parent,line,gap);
     }
     void systemBars(){
-        owner.getWindow().setStatusBarColor(palette.BG);owner.getWindow().setNavigationBarColor(palette.BG);
-        if(Build.VERSION.SDK_INT>=30){
-            int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            android.view.WindowInsetsController controller=owner.getWindow().getInsetsController();
-            if(controller!=null)controller.setSystemBarsAppearance(dark?0:flags,flags);
-        }else owner.getWindow().getDecorView().setSystemUiVisibility(dark?0:(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+        try{
+            owner.getWindow().setStatusBarColor(palette.BG);owner.getWindow().setNavigationBarColor(palette.BG);
+            View decor=owner.getWindow().getDecorView();
+            if(decor.isAttachedToWindow())applyBarIcons(decor);
+            else decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+                @Override public void onViewAttachedToWindow(View v){
+                    v.removeOnAttachStateChangeListener(this);applyBarIcons(v);
+                }
+                @Override public void onViewDetachedFromWindow(View v){}
+            });
+        }catch(RuntimeException unsupported){
+            android.util.Log.w("PocketStartup","Unable to style system bars; keeping theme defaults",unsupported);
+        }
+    }
+    private void applyBarIcons(View decor){
+        try{
+            if(owner.isFinishing()||owner.isDestroyed())return;
+            if(Build.VERSION.SDK_INT>=30){
+                int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                android.view.WindowInsetsController controller=decor.getWindowInsetsController();
+                if(controller!=null)controller.setSystemBarsAppearance(dark?0:flags,flags);
+            }else decor.setSystemUiVisibility(dark?0:(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+        }catch(RuntimeException unsupported){
+            android.util.Log.w("PocketStartup","System bar icons unavailable; keeping theme defaults",unsupported);
+        }
     }
     /** A single scrollable content column capped on wide windows, respecting Android 15 system insets. */
     LinearLayout page(){
-        systemBars();
         FrameLayout frame=new FrameLayout(owner);frame.setBackgroundColor(palette.BG);
         if(Build.VERSION.SDK_INT>=30){
             owner.getWindow().setDecorFitsSystemWindows(false);

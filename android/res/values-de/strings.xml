@@ -155,7 +155,7 @@
     <string name="smb_items">%1$s · Elemente: %2$d · %3$s</string>
     <string name="smb_sort_asc">A–Z</string>
     <string name="smb_sort_desc">Z–A</string>
-    <string name="smb_limit_files">Die ersten 500 Elemente werden angezeigt</string>
+    <string name="smb_limit_files">Die Liste ist begrenzt (bis zu 500 Elemente).</string>
     <string name="smb_folder">Ordner</string>
     <string name="smb_empty_folder">Ordner ist leer</string>
     <string name="smb_size">Größe: %1$s</string>
@@ -198,4 +198,27 @@
     <string name="update_installer_unavailable">Systeminstaller nicht verfügbar.</string>
     <string name="update_settings">Update-Einstellungen</string>
     <string name="update_clip">Pocket Commander-Update</string>
+    <string name="map_title">Netzwerkkarte</string>
+    <string name="map_show_list">Geräteliste</string>
+    <string name="map_lan">Lokales Netzwerk</string>
+    <string name="map_wifi">WLAN</string>
+    <string name="map_ethernet">Ethernet</string>
+    <string name="map_interface">Schnittstelle: %1$s</string>
+    <string name="map_observed_count">Erkannte Geräte: %1$d</string>
+    <string name="map_scope">Logische Karte zum Suchzeitpunkt. Linien stehen für Netzwerkzugehörigkeit, nicht für physische Verbindungen. Erkennung bestätigt keinen aktuellen Online-Status.</string>
+    <string name="map_phone">Dieses Telefon</string>
+    <string name="map_gateway">IPv4-Gateway</string>
+    <string name="map_unknown_gateway">Nicht bestätigt</string>
+    <string name="map_os_source">Android-Einstellungen</string>
+    <string name="map_os_route">Standardroute · Android</string>
+    <string name="map_seen">Bei dieser Suche erkannt</string>
+    <string name="map_no_network">Kein lokales IPv4-Netzwerk</string>
+    <string name="map_no_network_help">Verbinde dich mit WLAN oder Ethernet und suche erneut. Unbekannte Geräte werden nicht zur Karte hinzugefügt.</string>
+    <string name="map_devices">Erkannte Geräte</string>
+    <string name="map_searching">Suche läuft…</string>
+    <string name="map_none">Keine weiteren Geräte erkannt. Das bedeutet nicht, dass keine im Netzwerk vorhanden sind.</string>
+    <string name="map_actions">Aktionen</string>
+    <string name="map_node_actions">Aktionen: %1$s · %2$s</string>
+    <string name="map_snapshot">Momentaufnahme: %1$s</string>
+  <string name="smb_download_limits">Die Datei ist zu groß, ihre Größe ist unbekannt, ihr Name unsicher oder der freie Speicher reicht nicht aus. Dateilimit: 2 GiB.</string>
 </resources>

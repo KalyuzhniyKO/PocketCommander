@@ -4,6 +4,9 @@ import java.util.*;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.*;
 import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+import javax.xml.XMLConstants;
 import java.io.StringReader;
 
 final class LanProtocol {
@@ -16,7 +19,12 @@ final class LanProtocol {
             if(upper.contains("<!DOCTYPE")||upper.contains("<!ENTITY"))return false;
             DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);f.setExpandEntityReferences(false);
             try{f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);}catch(Exception ignored){}
-            Document doc=f.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+            try{f.setFeature("http://xml.org/sax/features/external-general-entities",false);}catch(Exception ignored){}
+            try{f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);}catch(Exception ignored){}
+            try{f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");}catch(Exception ignored){}
+            try{f.setXIncludeAware(false);}catch(Exception ignored){}
+            javax.xml.parsers.DocumentBuilder builder=f.newDocumentBuilder();builder.setEntityResolver((publicId,systemId)->{throw new SAXException("External entity disabled");});builder.setErrorHandler(new DefaultHandler());
+            Document doc=builder.parse(new InputSource(new StringReader(xml)));if(!boundedTree(doc))return false;
             NodeList ids=doc.getElementsByTagNameNS(WSA,"RelatesTo"),actions=doc.getElementsByTagNameNS(WSA,"Action"),matches=doc.getElementsByTagNameNS(WSD,"ProbeMatch");
             if(ids.getLength()!=1||actions.getLength()!=1||!id.equals(ids.item(0).getTextContent().trim())||!(WSD+"/ProbeMatches").equals(actions.item(0).getTextContent().trim())||matches.getLength()<1||matches.getLength()>32)return false;
             for(int i=0;i<matches.getLength();i++){
@@ -27,8 +35,12 @@ final class LanProtocol {
                     }
                 }
             }
-        }catch(Exception ignored){}
+        }catch(Exception|StackOverflowError ignored){}
         return false;
+    }
+    private static boolean boundedTree(Node root){
+        ArrayDeque<Node> nodes=new ArrayDeque<>();ArrayDeque<Integer> depths=new ArrayDeque<>();nodes.add(root);depths.add(0);int count=0;
+        while(!nodes.isEmpty()){Node n=nodes.remove();int depth=depths.remove();if(depth>32||++count>1024)return false;NodeList children=n.getChildNodes();if(children.getLength()>1024-count-nodes.size())return false;for(int i=0;i<children.getLength();i++){nodes.add(children.item(i));depths.add(depth+1);}}return true;
     }
     static byte[] nbQuery(int id){
         byte[] q=new byte[50];q[0]=(byte)(id>>8);q[1]=(byte)id;q[5]=1;q[12]=32;

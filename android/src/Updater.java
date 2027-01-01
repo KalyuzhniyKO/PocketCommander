@@ -20,7 +20,9 @@ final class Updater {
     private final Activity owner;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final SharedPreferences prefs;
-    private boolean busy,closed,active;
+    private boolean busy,active;private volatile boolean closed;
+    private static final java.util.concurrent.locks.ReentrantLock STAGE_LOCK=new java.util.concurrent.locks.ReentrantLock();
+    private static boolean CLEANED_ORPHANS;
     private final UpdateTiming timing=new UpdateTiming();
     private TextView indicator;
     private String offeredVersion="";
@@ -53,6 +55,7 @@ final class Updater {
         busy=true;timing.mark(now);status(owner.getString(R.string.update_checking, installedVersion()));if(manual)say(owner.getString(R.string.update_checking_toast));
         worker.execute(()->{
             try{ReleasePolicy.Release release=ReleasePolicy.choose(metadata(),installedVersion());
+                final boolean alreadyVerified=release!=null&&verifiedStage(release.version,release.sha256);
                 owner.runOnUiThread(()->{
                     busy=false;if(closed||!active)return;
                     if(release==null){status(owner.getString(R.string.update_current, installedVersion()));if(manual)say(owner.getString(R.string.update_none));return;}
@@ -61,18 +64,25 @@ final class Updater {
                     // never loop or force the OS installer past user consent.
                     if(!manual&&release.version.equals(offeredVersion))return;
                     offeredVersion=release.version;
-                    File staged=new File(owner.getFilesDir(),"update.apk");
-                    if(staged.exists()&&release.version.equals(prefs.getString("staged_version",""))&&release.sha256.equals(prefs.getString("staged_sha",""))){offerInstall(release.version);return;}
+                    if(alreadyVerified){offerInstall(release.version,release.sha256);return;}
                     download(release);
                 });
             }catch(Exception e){final String detail=e instanceof IOException&&e.getMessage()!=null&&e.getMessage().matches("GitHub HTTP [0-9]{3}")?e.getMessage():owner.getString(R.string.update_network_error);owner.runOnUiThread(()->{busy=false;if(closed)return;status(owner.getString(R.string.update_error, detail));if(manual)say(detail);});}
         });
     }
-    private void offerInstall(String version){if(closed||!active)return;status(owner.getString(R.string.update_ready, version));new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_offer, version)).setMessage(owner.getString(R.string.update_offer_message)).setNegativeButton(owner.getString(R.string.update_later),null).setPositiveButton(owner.getString(R.string.update_install),(d,w)->restoreInstall()).show();}
+    private boolean verifiedStage(String version,String sha){boolean locked=false;File apk=null;try{STAGE_LOCK.lockInterruptibly();locked=true;if(closed)throw new InterruptedIOException();File dir=UpdateStage.dir(owner.getFilesDir());cleanup(dir);apk=UpdateStage.file(dir,UpdateStage.name(version,sha));if(!apk.isFile())return false;verifyDigestAndApk(apk,version,sha);return true;}catch(Exception e){if(locked&&apk!=null&&!closed&&!Thread.currentThread().isInterrupted())apk.delete();return false;}finally{if(locked)STAGE_LOCK.unlock();}}
+    private void cleanup(File dir)throws IOException{if(!CLEANED_ORPHANS){UpdateStage.pruneOrphans(dir);CLEANED_ORPHANS=true;}}
+    private void verifyDigestAndApk(File apk,String version,String sha)throws Exception{MessageDigest d=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(apk)){byte[] b=new byte[65536];int n;long count=0;while((n=in.read(b))!=-1){count+=n;if(count>ReleasePolicy.MAX_APK||closed||Thread.currentThread().isInterrupted())throw new IOException();d.update(b,0,n);}}if(!hex(d.digest()).equals(sha))throw new SecurityException();verifyApk(apk,version);}
+    private boolean isStaged(String version,String sha){try{return UpdateStage.file(UpdateStage.dir(owner.getFilesDir()),UpdateStage.name(version,sha)).isFile();}catch(Exception ignored){return false;}}
+    private void offerInstall(String version,String sha){if(closed||!active)return;status(owner.getString(R.string.update_ready, version));new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_offer, version)).setMessage(owner.getString(R.string.update_offer_message)).setNegativeButton(owner.getString(R.string.update_later),null).setPositiveButton(owner.getString(R.string.update_install),(d,w)->restoreInstall(version,sha)).show();}
     private void download(ReleasePolicy.Release release){
         if(busy||closed)return;busy=true;status(owner.getString(R.string.update_downloading, release.version));say(owner.getString(R.string.update_checking_download));
-        worker.execute(()->{File tmp=new File(owner.getFilesDir(),"update.part.apk"),dest=new File(owner.getFilesDir(),"update.apk");
+        worker.execute(()->{File tmp=null;boolean locked=false;
             try{
+                STAGE_LOCK.lockInterruptibly();locked=true;if(closed)throw new InterruptedIOException();
+                File dir=UpdateStage.dir(owner.getFilesDir()),dest=UpdateStage.file(dir,UpdateStage.name(release.version,release.sha256));
+                cleanup(dir);UpdateStage.pruneInstalled(dir,installedVersion());UpdateStage.checkCapacity(dir,dest);
+                tmp=File.createTempFile("update-part-",".apk",dir);
                 String url=release.download();HttpsURLConnection c=null;
                 try{
                     for(int i=0;i<4;i++){
@@ -83,18 +93,21 @@ final class Updater {
                         if(!ReleasePolicy.allowedRedirect(next))throw new IOException("unexpected redirect");url=next;
                     }
                     if(c==null||c.getResponseCode()!=200)throw new IOException("no response");
-                    MessageDigest digest=MessageDigest.getInstance("SHA-256");long count=0;
+                    MessageDigest digest=MessageDigest.getInstance("SHA-256");long count=0;long started=SystemClock.elapsedRealtime();
                     try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(tmp,false)){
-                        byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();count+=n;if(count>release.size||count>ReleasePolicy.MAX_APK)throw new IOException("too large");digest.update(buf,0,n);out.write(buf,0,n);}
+                        byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){if(closed||Thread.currentThread().isInterrupted()||SystemClock.elapsedRealtime()-started>120000)throw new InterruptedIOException();count+=n;if(count>release.size||count>ReleasePolicy.MAX_APK)throw new IOException("too large");digest.update(buf,0,n);out.write(buf,0,n);}
                         out.getFD().sync();
                     }
                     if(count!=release.size||!hex(digest.digest()).equals(release.sha256))throw new IOException("SHA mismatch");
                     verifyApk(tmp,release.version);
-                    if(!tmp.renameTo(dest))throw new IOException("cannot stage");
-                    prefs.edit().putString("staged_version",release.version).putString("staged_sha",release.sha256).apply();
+                    if(closed||Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                    UpdateStage.publish(tmp,dest);tmp=null;
+                    String staged=prefs.getString("staged_version","");boolean newest=true;try{newest=ReleasePolicy.compare(release.version,staged)>=0;}catch(IllegalArgumentException ignored){}
+                    if(newest)prefs.edit().putString("staged_version",release.version).putString("staged_sha",release.sha256).apply();
                 }finally{if(c!=null)c.disconnect();}
-                owner.runOnUiThread(()->{busy=false;if(!closed&&active)offerInstall(release.version);});
-            }catch(Exception e){tmp.delete();owner.runOnUiThread(()->{busy=false;offeredVersion="";if(!closed){status(owner.getString(R.string.update_verify_failed));say(owner.getString(R.string.update_rejected));}});}
+                owner.runOnUiThread(()->{busy=false;if(!closed&&active)offerInstall(release.version,release.sha256);});
+            }catch(Exception e){owner.runOnUiThread(()->{busy=false;offeredVersion="";if(!closed){status(owner.getString(R.string.update_verify_failed));say(owner.getString(R.string.update_rejected));}});}
+            finally{if(tmp!=null)tmp.delete();if(locked)STAGE_LOCK.unlock();}
         });
     }
     private static String hex(byte[] data){StringBuilder s=new StringBuilder();for(byte b:data)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
@@ -111,20 +124,25 @@ final class Updater {
         if(a==null||b==null||a.length!=1||b.length!=1||!MessageDigest.isEqual(a[0].toByteArray(),b[0].toByteArray()))throw new SecurityException("signer mismatch");
     }
     private void restoreInstall(){
-        if(busy||closed)return;File apk=new File(owner.getFilesDir(),"update.apk");String version=prefs.getString("staged_version",""),sha=prefs.getString("staged_sha","");
-        if(!apk.exists()||sha.length()!=64){say(owner.getString(R.string.update_download_first));return;}
-        busy=true;worker.execute(()->{try{
-            MessageDigest d=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(apk)){byte[] b=new byte[65536];int n;long count=0;while((n=in.read(b))!=-1){count+=n;if(count>ReleasePolicy.MAX_APK)throw new IOException();d.update(b,0,n);}}
-            if(!hex(d.digest()).equals(sha))throw new SecurityException();verifyApk(apk,version);
-            owner.runOnUiThread(()->{busy=false;if(closed||!active)return;install();});
-        }catch(Exception e){owner.runOnUiThread(()->{busy=false;if(!closed)say(owner.getString(R.string.update_file_invalid));});}});
+        Map<String,?> staged=prefs.getAll();Object version=staged.get("staged_version"),sha=staged.get("staged_sha");
+        if(!(version instanceof String)||!(sha instanceof String)){say(owner.getString(R.string.update_download_first));return;}
+        restoreInstall((String)version,(String)sha);
     }
-    private void install(){
+    private void restoreInstall(String version,String sha){
+        if(busy||closed)return;if(!isStaged(version,sha)){say(owner.getString(R.string.update_download_first));return;}
+        busy=true;worker.execute(()->{boolean locked=false;try{
+            STAGE_LOCK.lockInterruptibly();locked=true;if(closed)throw new InterruptedIOException();
+            File apk=UpdateStage.file(UpdateStage.dir(owner.getFilesDir()),UpdateStage.name(version,sha));
+            verifyDigestAndApk(apk,version,sha);
+            owner.runOnUiThread(()->{busy=false;if(closed||!active)return;install(version,sha);});
+        }catch(Exception e){owner.runOnUiThread(()->{busy=false;if(!closed)say(owner.getString(R.string.update_file_invalid));});}finally{if(locked)STAGE_LOCK.unlock();}});
+    }
+    private void install(String version,String sha){
         if(!owner.getPackageManager().canRequestPackageInstalls()){
             new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_permission)).setMessage(owner.getString(R.string.update_permission_help)).setNegativeButton(owner.getString(R.string.cancel),null)
                 .setPositiveButton(owner.getString(R.string.settings),(d,w)->{try{owner.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+owner.getPackageName())));}catch(Exception e){say(owner.getString(R.string.update_permission_manual));}}).show();return;
         }
-        Uri uri=Uri.parse("content://"+UpdateProvider.AUTH+"/update.apk");
+        Uri uri=Uri.parse("content://"+UpdateProvider.AUTH+UpdateStage.path(version,sha));
         Intent intent=new Intent(Intent.ACTION_VIEW);intent.setDataAndType(uri,"application/vnd.android.package-archive");intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);intent.setClipData(ClipData.newRawUri(owner.getString(R.string.update_clip),uri));
         try{owner.startActivity(intent);}catch(Exception e){say(owner.getString(R.string.update_installer_unavailable));}
     }

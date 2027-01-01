@@ -155,7 +155,7 @@
     <string name="smb_items">%1$s · items: %2$d · %3$s</string>
     <string name="smb_sort_asc">A–Z</string>
     <string name="smb_sort_desc">Z–A</string>
-    <string name="smb_limit_files">Showing the first 500 items</string>
+    <string name="smb_limit_files">Showing a limited list (up to 500 items).</string>
     <string name="smb_folder">Folder</string>
     <string name="smb_empty_folder">Folder is empty</string>
     <string name="smb_size">Size: %1$s</string>
@@ -198,4 +198,27 @@
     <string name="update_installer_unavailable">System installer unavailable.</string>
     <string name="update_settings">Update settings</string>
     <string name="update_clip">Pocket Commander update</string>
+    <string name="map_title">Network map</string>
+    <string name="map_show_list">Device list</string>
+    <string name="map_lan">Local network</string>
+    <string name="map_wifi">Wi-Fi</string>
+    <string name="map_ethernet">Ethernet</string>
+    <string name="map_interface">Interface: %1$s</string>
+    <string name="map_observed_count">Discovered devices: %1$d</string>
+    <string name="map_scope">Logical map at discovery time. Lines show network membership, not physical links. Detection does not confirm current online status.</string>
+    <string name="map_phone">This phone</string>
+    <string name="map_gateway">IPv4 gateway</string>
+    <string name="map_unknown_gateway">Not confirmed</string>
+    <string name="map_os_source">Android settings</string>
+    <string name="map_os_route">Default route · Android</string>
+    <string name="map_seen">Found in this scan</string>
+    <string name="map_no_network">No local IPv4 network</string>
+    <string name="map_no_network_help">Connect to Wi-Fi or Ethernet and repeat the search. Unknown devices are not added to the map.</string>
+    <string name="map_devices">Discovered devices</string>
+    <string name="map_searching">Searching…</string>
+    <string name="map_none">No other devices detected. This does not mean none are on the network.</string>
+    <string name="map_actions">Actions</string>
+    <string name="map_node_actions">Actions: %1$s · %2$s</string>
+    <string name="map_snapshot">Snapshot: %1$s</string>
+  <string name="smb_download_limits">The file is too large, its size is unknown, its name is unsafe, or free space is insufficient. Per-file limit: 2 GiB.</string>
 </resources>

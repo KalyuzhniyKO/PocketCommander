@@ -1,5 +1,5 @@
 """Pocket Commander 0.1: authenticated, TLS-only personal PC agent."""
-import argparse, base64, datetime, hashlib, hmac, ipaddress, json, os, platform, secrets, socket, ssl, subprocess, sys, time, threading
+import argparse, base64, datetime, hashlib, hmac, ipaddress, json, os, platform, secrets, socket, ssl, subprocess, sys, time, threading, re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import psutil
@@ -64,18 +64,78 @@ def metrics(config, actions):
       "battery_percent":None if battery is None else battery.percent,"battery_plugged":None if battery is None else battery.power_plugged,
       "actions":sorted(actions)}
 
+# Limits apply before HTTP authentication, including TLS handshakes on stalled sockets.
+MAX_CLIENTS = 16
+SOCKET_TIMEOUT = 5
+REQUEST_DEADLINE = 15
+
+class BoundedTLSHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    def __init__(self, address, handler, tls_context):
+        self.tls_context = tls_context
+        self.slots = threading.BoundedSemaphore(MAX_CLIENTS)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        # Never perform TLS work in the accept loop or enqueue unlimited workers.
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    @staticmethod
+    def abort(sock):
+        try: sock.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
+
+    def process_request_thread(self, request, client_address):
+        conn=None; deadline=None
+        try:
+            request.settimeout(SOCKET_TIMEOUT)
+            conn=self.tls_context.wrap_socket(request,server_side=True,do_handshake_on_connect=False)
+            # A per-read socket timeout alone permits a slow trickle indefinitely.
+            deadline=threading.Timer(REQUEST_DEADLINE,self.abort,args=(conn,));deadline.daemon=True;deadline.start()
+            conn.do_handshake()
+            self.finish_request(conn,client_address)
+        except (OSError, ssl.SSLError):
+            pass # do not expose peer data or authentication details
+        except Exception:
+            self.handle_error(conn or request,client_address)
+        finally:
+            if deadline is not None: deadline.cancel()
+            try:self.shutdown_request(conn or request)
+            finally:self.slots.release()
+
+    def handle_error(self, request, client_address):
+        pass # request bodies and credentials must never appear in logs
+
+def validate_config(config,path):
+    address=private_address(config["address"])
+    if type(config["port"]) is not int or not 1024<=config["port"]<=65535:raise ValueError("invalid port")
+    token=config["token"];pin=config["pin"];name=config["name"]
+    if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{40,128}",token):raise ValueError("invalid token")
+    if not isinstance(pin,str) or not re.fullmatch(r"[a-fA-F0-9]{64}",pin):raise ValueError("invalid certificate pin")
+    if not isinstance(name,str) or not 1<=len(name.strip())<=80:raise ValueError("invalid name")
+    cert=x509.load_pem_x509_certificate((path/"cert.pem").read_bytes())
+    if not hmac.compare_digest(cert.fingerprint(hashes.SHA256()).hex(),pin.lower()):raise ValueError("certificate pin mismatch")
+    now=datetime.datetime.now(datetime.timezone.utc)
+    if not cert.not_valid_before_utc<=now<=cert.not_valid_after_utc:raise ValueError("certificate expired or not yet valid")
+    if ipaddress.ip_address(address) not in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress):raise ValueError("certificate address mismatch")
+    return token
+
 def server(config,path,allow_lock=False,allow_power=False):
-    private_address(config["address"])
-    if not isinstance(config["port"],int) or not 1024<=config["port"]<=65535: raise ValueError("invalid port")
-    token=config["token"]
-    if len(token)<40: raise ValueError("token too short")
+    token=validate_config(config,path)
     actions=available_actions(allow_lock,allow_power)
     action_guard=threading.Lock()
     last_action=[-1e9]
     class Handler(BaseHTTPRequestHandler):
         protocol_version="HTTP/1.0"
         def setup(self):
-            super().setup(); self.connection.settimeout(5)
+            super().setup(); self.connection.settimeout(SOCKET_TIMEOUT)
         def log_message(self,*args): pass # no secrets or request data in logs
         def reply(self,code,body):
             b=json.dumps(body,ensure_ascii=False).encode()
@@ -94,7 +154,7 @@ def server(config,path,allow_lock=False,allow_power=False):
             action={"/v1/lock":"lock","/v1/poweroff":"poweroff","/v1/restart":"restart"}.get(self.path)
             if not action: return self.reply(404,{"error":"not_found"})
             if action not in actions: return self.reply(403,{"error":"action_disabled"})
-            if self.headers.get("Content-Length","0")!="0" or self.headers.get("Transfer-Encoding"): return self.reply(400,{"error":"invalid_body"})
+            if self.headers.get_all("Content-Length",[]) not in ([],["0"]) or self.headers.get_all("Transfer-Encoding",[]): return self.reply(400,{"error":"invalid_body"})
             if not action_guard.acquire(blocking=False): return self.reply(409,{"error":"action_in_progress"})
             try:
                 if time.monotonic()-last_action[0]<15: return self.reply(429,{"error":"action_cooldown"})
@@ -103,10 +163,9 @@ def server(config,path,allow_lock=False,allow_power=False):
                 self.reply(200 if cp.returncode==0 else 503,{"accepted":cp.returncode==0})
             except (OSError,subprocess.TimeoutExpired): self.reply(503,{"accepted":False})
             finally: action_guard.release()
-    srv=ThreadingHTTPServer((config["address"],config["port"]),Handler)
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.minimum_version=ssl.TLSVersion.TLSv1_2
-    ctx.load_cert_chain(path/"cert.pem",path/"key.pem"); srv.socket=ctx.wrap_socket(srv.socket,server_side=True)
-    return srv
+    ctx.load_cert_chain(path/"cert.pem",path/"key.pem")
+    return BoundedTLSHTTPServer((config["address"],config["port"]),Handler,ctx)
 
 def main():
     parser=argparse.ArgumentParser(); parser.add_argument("--data",type=Path,default=Path.home()/".pocket-commander")
@@ -121,6 +180,7 @@ def main():
         return
     cfg=json.loads((ns.data/"config.json").read_text())
     if ns.command=="pair":
+        validate_config(cfg,ns.data)
         print(base64.urlsafe_b64encode(json.dumps(cfg,separators=(",",":")).encode()).decode());return
     srv=server(cfg,ns.data,ns.allow_lock,ns.allow_power)
     announcement=None

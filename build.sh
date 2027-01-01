@@ -16,16 +16,19 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/jars" "$work/dex" dist
 "$BUILD_TOOLS/aapt2" compile --dir android/res -o "$work/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml --java "$work/generated" -o "$work/base.apk" "$work/res.zip"
-java -jar "$ECJ_JAR" -8 -proc:none -classpath "$ANDROID_JAR:$(printf '%s:' "$DEPENDENCY_DIR"/*.jar)" -d "$work/classes" android/src/*.java "$work/generated/com/pocketcommander/mobile/R.java"
 python3 - "$DEPENDENCY_DIR" "$work/jars" <<'PY'
-import sys,zipfile
+import hashlib,sys,zipfile
 from pathlib import Path
-names=['smbj-0.15.0.jar','slf4j-api-2.0.18.jar','bcprov-jdk18on-1.85.2.jar','mbassador-1.3.2.jar','asn-one-0.6.0.jar']
-for n in names:
+lock=Path("android-dependencies.sha256")
+for row in lock.read_text().splitlines():
+ expected,n=row.split()
+ jar=Path(sys.argv[1])/n
+ if hashlib.sha256(jar.read_bytes()).hexdigest()!=expected:raise SystemExit("Dependency checksum mismatch: "+n)
  with zipfile.ZipFile(Path(sys.argv[1])/n) as src,zipfile.ZipFile(Path(sys.argv[2])/n,'w',zipfile.ZIP_DEFLATED) as dst:
   for i in src.infolist():
    if i.filename.endswith('.class') and not i.filename.startswith('META-INF/') and i.filename!='module-info.class': dst.writestr(i.filename,src.read(i))
 PY
+java -jar "$ECJ_JAR" -8 -proc:none -classpath "$ANDROID_JAR:$(printf '%s:' "$work/jars"/*.jar)" -d "$work/classes" android/src/*.java "$work/generated/com/pocketcommander/mobile/R.java"
 find "$work/classes" -name '*.class' -print0 | xargs -0 "$BUILD_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$work/dex" "$work/jars/"*.jar
 python3 - "$work" <<'PY'
 from pathlib import Path

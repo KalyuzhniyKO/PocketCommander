@@ -155,7 +155,7 @@
     <string name="smb_items">%1$s · елементів: %2$d · %3$s</string>
     <string name="smb_sort_asc">А–Я</string>
     <string name="smb_sort_desc">Я–А</string>
-    <string name="smb_limit_files">Показано перші 500 елементів</string>
+    <string name="smb_limit_files">Показано обмежений перелік (до 500 елементів).</string>
     <string name="smb_folder">Папка</string>
     <string name="smb_empty_folder">Папка порожня</string>
     <string name="smb_size">Розмір: %1$s</string>
@@ -198,4 +198,27 @@
     <string name="update_installer_unavailable">Системний інсталятор недоступний.</string>
     <string name="update_settings">Налаштування оновлень</string>
     <string name="update_clip">Оновлення Pocket Commander</string>
+    <string name="map_title">Карта мережі</string>
+    <string name="map_show_list">Список пристроїв</string>
+    <string name="map_lan">Локальна мережа</string>
+    <string name="map_wifi">Wi-Fi</string>
+    <string name="map_ethernet">Ethernet</string>
+    <string name="map_interface">Інтерфейс: %1$s</string>
+    <string name="map_observed_count">Виявлено пристроїв: %1$d</string>
+    <string name="map_scope">Логічна карта на момент пошуку. Лінії позначають належність до мережі, а не фізичні з’єднання. Виявлення не підтверджує поточний онлайн-статус.</string>
+    <string name="map_phone">Цей телефон</string>
+    <string name="map_gateway">Шлюз IPv4</string>
+    <string name="map_unknown_gateway">Не підтверджено</string>
+    <string name="map_os_source">Параметри Android</string>
+    <string name="map_os_route">Маршрут за замовчуванням · Android</string>
+    <string name="map_seen">Виявлено в цьому пошуку</string>
+    <string name="map_no_network">Немає локальної мережі IPv4</string>
+    <string name="map_no_network_help">Підключись до Wi-Fi або Ethernet і повтори пошук. Невідомі пристрої не додаються на карту.</string>
+    <string name="map_devices">Виявлені пристрої</string>
+    <string name="map_searching">Триває пошук…</string>
+    <string name="map_none">Інших пристроїв не виявлено. Це не означає, що їх немає в мережі.</string>
+    <string name="map_actions">Дії</string>
+    <string name="map_node_actions">Дії: %1$s · %2$s</string>
+    <string name="map_snapshot">Знімок: %1$s</string>
+  <string name="smb_download_limits">Файл завеликий, розмір невідомий, ім’я небезпечне або недостатньо вільного місця. Ліміт одного файла — 2 ГіБ.</string>
 </resources>
