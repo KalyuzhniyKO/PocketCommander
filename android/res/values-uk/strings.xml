@@ -246,4 +246,19 @@
     <string name="vault_saved">Профіль збережено локально.</string>
     <string name="vault_favorite_selected">Ціль: %1$s. Введіть дані або виберіть профіль для цієї IP. Папка відкриється після входу.</string>
     <string name="vault_switch_help">Закрити поточне SMB-підключення та вибрати інше?</string>
+    <string name="qr_scan">Сканувати QR</string>
+    <string name="qr_manual">Ввести код вручну</string>
+    <string name="qr_pair_help">Відкрийте на своєму ПК локальне вікно командою pair --qr і відскануйте код. Старий текстовий код також працює.</string>
+    <string name="qr_pair_expected">Сполучення з %1$s:%2$d. Код має належати саме цьому комп’ютеру.</string>
+    <string name="qr_scan_help">Наведіть камеру на QR Pocket Commander на своєму комп’ютері. Кадри не зберігаються і не надсилаються в мережу.</string>
+    <string name="qr_camera_start">Запуск камери…</string>
+    <string name="qr_camera_denied">Доступ до камери заборонено. Введіть код вручну або дозвольте камеру в налаштуваннях Android.</string>
+    <string name="qr_camera_unavailable">Камера недоступна. Код можна ввести вручну.</string>
+    <string name="qr_ready">Очікування QR…</string>
+    <string name="qr_invalid">Цей QR не є відповідним кодом сполучення. Перевірте вибраний комп’ютер.</string>
+    <string name="qr_confirm">Підтвердити сполучення</string>
+    <string name="qr_confirm_help">Комп’ютер: %1$s\nАдреса: %2$s:%3$d\nВідбиток TLS SHA-256:\n%4$s\n\nЗвірте адресу і відбиток з довіреним ПК. Після підтвердження буде виконано захищене підключення.</string>
+    <string name="qr_replace_same">Підключення вже існує. Його дані буде оновлено. Поточний відбиток: %1$s</string>
+    <string name="qr_replace_changed">Увага: відбиток збереженого комп’ютера змінився! Старий відбиток: %1$s. Підтверджуйте лише після особистої перевірки заміни сертифіката.</string>
+    <string name="qr_connect">Підтвердити і підключити</string>
 </resources>

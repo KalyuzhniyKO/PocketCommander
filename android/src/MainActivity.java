@@ -111,9 +111,60 @@ public class MainActivity extends LocalizedActivity {
         }else for(int i=0;i<devices.length();i++)try{ui.add(list,card(devices.getJSONObject(i),null,getString(R.string.main_pending),i),i==0?0:10);}catch(Exception ignored){}
     }
     private void pair(){pair(null,0);}
-    private void pair(String expectedIp,int expectedPort){EditText input=new EditText(this);input.setHint(getString(R.string.main_code_hint));input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSingleLine(true);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4096)});input.setSaveEnabled(false);input.setFreezesText(false);input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);input.setImeOptions(input.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);ui.input(input);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.main_add_pc)).setMessage((expectedIp==null?getString(R.string.main_pair_instructions):getString(R.string.main_pair_found, expectedIp,expectedPort,getString(R.string.main_pair_instructions)))).setView(input).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.add),null).create();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);dialog.setOnDismissListener(v->input.setText(""));dialog.setOnShowListener(v->{if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);dialog.getButton(-1).setOnClickListener(w->{try{String txt=input.getText().toString().trim();if(txt.length()>4096)throw new Exception();JSONObject d=new JSONObject(new String(Base64.decode(txt,Base64.URL_SAFE),StandardCharsets.UTF_8));validate(d);if(expectedIp!=null&&(!expectedIp.equals(d.getString("address"))||expectedPort!=d.getInt("port")))throw new Exception("address mismatch");
-        JSONArray next=new JSONArray();for(int i=0;i<devices.length();i++){JSONObject old=devices.getJSONObject(i);if(!(old.getString("address").equals(d.getString("address"))&&old.getInt("port")==d.getInt("port")))next.put(old);}if(next.length()>=20)throw new Exception();next.put(d);if(save(next)){dialog.dismiss();generation++;refreshing=false;renderInitial();refresh();}}catch(Exception e){input.setError(getString(R.string.main_invalid_pair));}});});dialog.show();}
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==31&&result==RESULT_OK&&data!=null){String ip=data.getStringExtra("pair_address");int port=data.getIntExtra("pair_port",0);if(ip!=null&&privateIp(ip)&&port>=1024&&port<=65535)pair(ip,port);}}
+    private void pair(String expectedIp,int expectedPort){
+        new AlertDialog.Builder(this).setTitle(getString(R.string.main_add_pc))
+            .setMessage(expectedIp==null?getString(R.string.qr_pair_help):getString(R.string.qr_pair_expected,expectedIp,expectedPort))
+            .setPositiveButton(getString(R.string.qr_scan),(d,w)->{
+                Intent intent=new Intent(this,QrScanActivity.class);if(expectedIp!=null)intent.putExtra(QrScanActivity.EXTRA_IP,expectedIp).putExtra(QrScanActivity.EXTRA_PORT,expectedPort);
+                startActivityForResult(intent,32);
+            }).setNeutralButton(getString(R.string.qr_manual),(d,w)->manualPair(expectedIp,expectedPort))
+            .setNegativeButton(getString(R.string.cancel),null).show();
+    }
+    private void securePairDialog(AlertDialog dialog){if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);}
+    private void manualPair(String expectedIp,int expectedPort){
+        EditText input=new EditText(this){@Override public boolean onTextContextMenuItem(int id){if(id==android.R.id.copy||id==android.R.id.cut)return true;return super.onTextContextMenuItem(id);}};
+        input.setHint(getString(R.string.main_code_hint));input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);input.setSingleLine(true);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(PairingCode.MAX)});input.setSaveEnabled(false);input.setFreezesText(false);
+        input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);input.setImeOptions(input.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);ui.input(input);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.qr_manual)).setMessage(expectedIp==null?getString(R.string.main_pair_instructions):getString(R.string.main_pair_found,expectedIp,expectedPort,getString(R.string.main_pair_instructions)))
+            .setView(input).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.add),null).create();
+        dialog.setOnDismissListener(v->input.setText(""));
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            try{JSONObject parsed=PairingCode.parse(input.getText().toString(),expectedIp,expectedPort);validate(parsed);dialog.dismiss();confirmPair(parsed);}
+            catch(Exception e){input.setError(getString(R.string.main_invalid_pair));}
+        }));securePairDialog(dialog);
+    }
+    private void confirmPair(JSONObject parsed)throws Exception{
+        validate(parsed);String address=parsed.getString("address");int port=parsed.getInt("port");String fingerprint=parsed.getString("pin");
+        boolean replace=false;String oldPin="";
+        for(int i=0;i<devices.length();i++){JSONObject old=devices.getJSONObject(i);if(old.getString("address").equals(address)&&old.getInt("port")==port){replace=true;oldPin=old.getString("pin");break;}}
+        String message=getString(R.string.qr_confirm_help,parsed.getString("name"),address,port,formatPin(fingerprint));
+        if(replace)message+="\n\n"+getString(oldPin.equalsIgnoreCase(fingerprint)?R.string.qr_replace_same:R.string.qr_replace_changed,formatPin(oldPin));
+        AlertDialog confirm=new AlertDialog.Builder(this).setTitle(getString(R.string.qr_confirm)).setMessage(message)
+            .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.qr_connect),(d,w)->commitPair(parsed)).create();
+        securePairDialog(confirm);
+    }
+    private static String formatPin(String pin){return pin.toUpperCase(Locale.ROOT).replaceAll("(.{8})(?!$)","$1 ");}
+    private void commitPair(JSONObject d){
+        try{
+            validate(d);JSONArray next=new JSONArray();
+            for(int i=0;i<devices.length();i++){JSONObject old=devices.getJSONObject(i);if(!(old.getString("address").equals(d.getString("address"))&&old.getInt("port")==d.getInt("port")))next.put(old);}
+            if(next.length()>=20)throw new Exception();next.put(d);
+            if(save(next)){generation++;refreshing=false;renderInitial();refresh();}
+        }catch(Exception e){Toast.makeText(this,getString(R.string.main_invalid_pair),Toast.LENGTH_LONG).show();}
+    }
+    @Override protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        if(req==31&&result==RESULT_OK&&data!=null){String ip=data.getStringExtra("pair_address");int port=data.getIntExtra("pair_port",0);if(ip!=null&&privateIp(ip)&&port>=1024&&port<=65535)pair(ip,port);}
+        else if(req==32&&data!=null){
+            String ip=data.getStringExtra(QrScanActivity.EXTRA_IP);int port=data.getIntExtra(QrScanActivity.EXTRA_PORT,0);
+            if(ip!=null&&(!privateIp(ip)||port<1024||port>65535))return;
+            if(result==RESULT_FIRST_USER){manualPair(ip,port);return;}
+            if(result==RESULT_OK){String code=data.getStringExtra(QrScanActivity.EXTRA_CODE);data.removeExtra(QrScanActivity.EXTRA_CODE);
+                try{confirmPair(PairingCode.parse(code,ip,port));}catch(Exception e){Toast.makeText(this,getString(R.string.main_invalid_pair),Toast.LENGTH_LONG).show();}
+            }
+        }
+    }
     private void remove(int index){new AlertDialog.Builder(this).setTitle(getString(R.string.main_remove_title)).setMessage(getString(R.string.main_remove_message)).setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.delete),(d,w)->{JSONArray next=new JSONArray();for(int i=0;i<devices.length();i++)if(i!=index)next.put(devices.optJSONObject(i));if(save(next)){generation++;refreshing=false;renderInitial();refresh();}}).show();}
     private LinearLayout card(JSONObject d,JSONObject m,String error,int index){
         LinearLayout l=ui.card();

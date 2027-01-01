@@ -172,7 +172,7 @@ def main():
     sub=parser.add_subparsers(dest="command",required=True)
     setup=sub.add_parser("init");setup.add_argument("--name",required=True);setup.add_argument("--address",default="127.0.0.1");setup.add_argument("--port",default=8765,type=int)
     run=sub.add_parser("serve");run.add_argument("--allow-lock",action="store_true");run.add_argument("--allow-power",action="store_true");run.add_argument("--discover",action="store_true",help="Announce this private LAN PC via DNS-SD; never advertises token")
-    sub.add_parser("pair")
+    pair=sub.add_parser("pair");pair.add_argument("--qr",action="store_true",help="Show a private QR in a local GUI window; no file or output")
     ns=parser.parse_args()
     if ns.command=="init":
         init(ns.data,ns.name,ns.address,ns.port)
@@ -181,7 +181,16 @@ def main():
     cfg=json.loads((ns.data/"config.json").read_text())
     if ns.command=="pair":
         validate_config(cfg,ns.data)
-        print(base64.urlsafe_b64encode(json.dumps(cfg,separators=(",",":")).encode()).decode());return
+        if ns.qr:
+            try:
+                from pairing_qr import show_pairing_qr
+                show_pairing_qr(cfg)
+            except Exception:
+                raise SystemExit("QR window unavailable. Use a local graphical session with Tk and the pinned optional QR dependency, or use pair for manual entry.")
+        else:
+            from pairing_qr import pairing_payload
+            print(pairing_payload(cfg))
+        return
     srv=server(cfg,ns.data,ns.allow_lock,ns.allow_power)
     announcement=None
     try:

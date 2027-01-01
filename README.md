@@ -1,4 +1,4 @@
-# Pocket Commander 0.1.9 — рабочая редакция 01.01.2027
+# Pocket Commander 0.1.10 — рабочая редакция 01.01.2027
 
 Android-клиент для личных компьютеров, без внешнего облачного сервера. Состав: Android APK, кроссплатформенный Pocket Agent (Python), исходники, тесты.
 
@@ -94,3 +94,26 @@ clipboard, or backups. If the key or record cannot be read, use manual sign-in; 
 storage or automatic vault reset is performed. Deleting a profile deletes only its local record,
 not bookmarks or remote data. Local storage protection is not protection against a compromised or
 rooted device, and an IP address alone does not authenticate a server's physical identity.
+
+### Pair a PC using a QR code
+
+On the PC, using the same data directory and Python environment as its Pocket Agent:
+
+```console
+python -m pip install --only-binary=:all: --require-hashes -r agent/requirements-qr.txt
+python agent/pocket_agent.py --data PATH_TO_EXISTING_AGENT_DATA pair --qr
+```
+
+This opens a two-minute **local GUI window** (Python 3.10+ with Tk installed; no SSH session),
+showing the QR, PC name, IP/port and complete TLS SHA-256 fingerprint.
+It does not save a QR image, send it over the network, put it in the clipboard or print a token.
+Do not photograph/share the QR; the displayed code contains the same existing long-lived pairing
+secret as the text code. Auto-close is a display timeout, not token expiration.
+
+On Android, choose Add PC → Scan QR, allow camera permission, point at the local PC window, and verify
+the exact endpoint and full fingerprint in the confirmation dialog before tapping Confirm and connect.
+Camera frames are processed in memory and not saved or transmitted. If the device has no camera,
+permission is declined, or the QR window is unavailable, choose Enter code manually and use the
+existing local Agent `pair` command. A discovered PC still requires an exactly matching address and port.
+Replacing a saved endpoint shows the previous TLS fingerprint and explicitly warns if it changed.
+The existing TLS certificate pinning, token authentication and network ports are unmodified.

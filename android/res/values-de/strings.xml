@@ -246,4 +246,19 @@
     <string name="vault_saved">Profil lokal gespeichert.</string>
     <string name="vault_favorite_selected">Ziel: %1$s. Zugangsdaten eingeben oder ein Profil für diese IP wählen. Die Freigabe öffnet sich nach der Anmeldung.</string>
     <string name="vault_switch_help">Aktuelle SMB-Verbindung schließen und eine andere wählen?</string>
+    <string name="qr_scan">QR scannen</string>
+    <string name="qr_manual">Code manuell eingeben</string>
+    <string name="qr_pair_help">Öffnen Sie auf Ihrem PC mit pair --qr ein lokales Fenster und scannen Sie den Code. Der bisherige Textcode funktioniert weiterhin.</string>
+    <string name="qr_pair_expected">Kopplung mit %1$s:%2$d. Der Code muss zu genau diesem Computer gehören.</string>
+    <string name="qr_scan_help">Richten Sie die Kamera auf den Pocket Commander QR Ihres eigenen Computers. Bilder werden weder gespeichert noch übertragen.</string>
+    <string name="qr_camera_start">Kamera wird gestartet…</string>
+    <string name="qr_camera_denied">Kamerazugriff verweigert. Code manuell eingeben oder Kamera in Android-Einstellungen erlauben.</string>
+    <string name="qr_camera_unavailable">Kamera nicht verfügbar. Code kann manuell eingegeben werden.</string>
+    <string name="qr_ready">Warte auf QR…</string>
+    <string name="qr_invalid">Dieser QR ist kein passender Kopplungscode. Prüfen Sie den ausgewählten Computer.</string>
+    <string name="qr_confirm">Kopplung bestätigen</string>
+    <string name="qr_confirm_help">Computer: %1$s\nAdresse: %2$s:%3$d\nTLS-SHA-256-Fingerabdruck:\n%4$s\n\nAdresse und Fingerabdruck am vertrauenswürdigen PC prüfen. Nach Bestätigung wird die sichere Verbindung aufgebaut.</string>
+    <string name="qr_replace_same">Diese Verbindung existiert bereits. Ihre Daten werden aktualisiert. Aktueller Fingerabdruck: %1$s</string>
+    <string name="qr_replace_changed">Warnung: Der Fingerabdruck des gespeicherten Computers wurde geändert! Alter Fingerabdruck: %1$s. Nur nach persönlicher Prüfung des Zertifikatswechsels bestätigen.</string>
+    <string name="qr_connect">Bestätigen und verbinden</string>
 </resources>
