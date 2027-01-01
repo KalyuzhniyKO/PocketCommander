@@ -1,0 +1,4 @@
+# Android build
+SDK platform android-35 (platform-35_r02.zip SHA1 0bb560a90a7a2cbd0dd8348224d518b638fe7949), Build Tools 35.0.0 (build-tools_r35_linux.zip SHA1 2cfaa0bbb2336e9ec18ed3ecea84fa2e2af607bc), both from official Google SDK repository. Compiler Eclipse ECJ 3.40.0 from Maven Central.
+Compile Java 8 source with classpath android.jar and dependencies, use aapt2 compile/link for manifest/resources, D8 --min-api 26 --lib android.jar, append DEX files, zipalign, apksigner sign with developer-owned key; do not distribute signing key.
+SMBJ com.hierynomus:smbj:0.15.0, org.slf4j:slf4j-api:2.0.18, org.bouncycastle:bcprov-jdk18on:1.85.2, net.engio:mbassador:1.3.2, com.hierynomus:asn-one:0.6.0. Maven JAR SHA1 checked before compiling; remove multi-release classes and signature metadata for DEX conversion. License notices retained under THIRD_PARTY.

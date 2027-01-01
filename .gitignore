@@ -1,0 +1,14 @@
+/toolchain/
+/out/
+/dist/
+*.jks
+*.p12
+*.keystore
+*.pem
+*.pass
+*.idsig
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
