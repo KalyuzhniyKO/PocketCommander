@@ -28,6 +28,8 @@ public class SmbActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout root, form, browser, rows; private TextView state,breadcrumb,details;private ScrollView listScroll;
     private EditText host,share,domain,user,password;
+    private ScrollView formScroll; private Button favorite;
+    private SmbHistory history; private static final String HISTORY_PREFS="smb_targets_v1", HISTORY_KEY="targets";
     private String address,shareName,login,realm,path="";
     private char[] secret; private boolean busy,connected,ascending=true,closed;
     private List<FileIdBothDirectoryInformation> currentFiles=new ArrayList<>();
@@ -40,27 +42,61 @@ public class SmbActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         root=column();root.setBackgroundColor(MainActivity.BG);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);
-        form=column();form.addView(text("Сетевые файлы",28,MainActivity.FG,true));form.addView(text("Подключение к существующей общей папке SMB2/3",14,MainActivity.MUTED,false));host=field("IP компьютера",false);String ip=getIntent().getStringExtra("host");if(ip!=null&&MainActivity.privateIp(ip))host.setText(ip);share=field("Имя общей папки",false);domain=field("Домен или имя ПК (необязательно)",false);user=field("Пользователь",false);password=field("Пароль",true);
-        form.addView(button("Подключиться",()->connect()));form.addView(button("‹ На главный экран",()->finish()));root.addView(form);
+        history=SmbHistory.decode(getSharedPreferences(HISTORY_PREFS,MODE_PRIVATE).getString(HISTORY_KEY,""));
+        form=column();form.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);form.addView(text("Сетевые файлы",28,MainActivity.FG,true));form.addView(text("Подключение к существующей общей папке SMB2/3",14,MainActivity.MUTED,false));form.addView(button("★ Избранное и недавние",()->showHistory()));host=field("IP компьютера",false);String ip=getIntent().getStringExtra("host");if(ip!=null&&MainActivity.privateIp(ip))host.setText(ip);share=field("Имя общей папки",false);domain=field("Домен или имя ПК (необязательно)",false);user=field("Пользователь",false);password=field("Пароль",true);password.setSaveEnabled(false);
+        form.addView(button("Подключиться",()->connect()));form.addView(button("‹ На главный экран",()->finish()));formScroll=new ScrollView(this);formScroll.setFillViewport(true);formScroll.addView(form);root.addView(formScroll,new LinearLayout.LayoutParams(-1,0,1));
         browser=column();LinearLayout toolbar=new LinearLayout(this);toolbar.addView(button("‹ Вверх",()->up()),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button("Обновить",()->browse(path)),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button("A ↕ Я",()->{ascending=!ascending;render();}),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button("Выход",()->disconnect()),new LinearLayout.LayoutParams(0,-2,1));browser.addView(toolbar);
-        breadcrumb=text("",20,MainActivity.FG,true);breadcrumb.setPadding(dp(4),dp(6),dp(4),dp(2));breadcrumb.setMaxLines(2);browser.addView(breadcrumb);details=text("",13,MainActivity.MUTED,false);details.setPadding(dp(4),0,0,dp(8));browser.addView(details);
+        breadcrumb=text("",20,MainActivity.FG,true);breadcrumb.setPadding(dp(4),dp(6),dp(4),dp(2));breadcrumb.setMaxLines(2);browser.addView(breadcrumb);details=text("",13,MainActivity.MUTED,false);details.setPadding(dp(4),0,0,dp(8));browser.addView(details);favorite=button("★ В избранное",()->toggleCurrentFavorite());browser.addView(favorite);
         listScroll=new ScrollView(this);rows=column();listScroll.addView(rows);browser.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(browser,new LinearLayout.LayoutParams(-1,0,1));browser.setVisibility(View.GONE);
         state=text("Не подключено",14,MainActivity.GREEN,false);state.setPadding(dp(3),dp(8),dp(3),0);root.addView(state);
     }
-    static boolean simple(String s){return s!=null&&!s.trim().isEmpty()&&s.length()<=255&&!s.equals(".")&&!s.equals("..")&&!s.contains("/")&&!s.contains("\\")&&!s.contains(":")&&s.chars().noneMatch(Character::isISOControl);}
-    private void connect(){if(busy)return;String ip=host.getText().toString().trim();String sh=share.getText().toString().trim(),u=user.getText().toString().trim();if(!MainActivity.privateIp(ip)||!simple(sh)||u.isEmpty()||password.length()==0){state.setText("Укажи частный IPv4, имя шары, логин и пароль.");return;}address=ip;shareName=sh;login=u;realm=domain.getText().toString().trim();clearSecret();secret=password.getText().toString().toCharArray();password.setText("");browse("");}
+    static boolean simple(String s){return SmbHistory.validShare(s);}
+    private void saveHistory(){getSharedPreferences(HISTORY_PREFS,MODE_PRIVATE).edit().putString(HISTORY_KEY,history.encode()).apply();}
+    private void showHistory(){
+        if(busy||connected)return;
+        LinearLayout content=column();content.setPadding(dp(16),dp(8),dp(16),dp(8));
+        content.addView(text("Хранятся только IP и имя общей папки. Логин и пароль вводятся заново.",14,MainActivity.MUTED,false));
+        ScrollView scroll=new ScrollView(this);scroll.addView(content);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Подключения SMB").setView(scroll).setPositiveButton("Закрыть",null).create();
+        renderHistory(content,dialog);dialog.show();
+    }
+    private void renderHistory(LinearLayout content,AlertDialog dialog){
+        while(content.getChildCount()>1)content.removeViewAt(1);
+        content.addView(text("Избранное",18,MainActivity.FG,true));
+        if(history.favorites().isEmpty())content.addView(text("Нет избранных подключений",14,MainActivity.MUTED,false));
+        for(SmbHistory.Target t:history.favorites())historyRow(content,dialog,t,true);
+        content.addView(text("Недавние",18,MainActivity.FG,true));
+        int shown=0;for(SmbHistory.Target t:history.recent())if(!history.isFavorite(t)){historyRow(content,dialog,t,false);shown++;}
+        if(shown==0)content.addView(text("Новых подключений пока нет",14,MainActivity.MUTED,false));
+    }
+    private void historyRow(LinearLayout content,AlertDialog dialog,SmbHistory.Target t,boolean isFavorite){
+        LinearLayout card=column();card.setBackground(bg(MainActivity.CARD,9));card.setPadding(dp(8),dp(4),dp(8),dp(4));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);content.addView(card,lp);
+        Button open=button(t.title()+"  ›",()->{selectTarget(t);dialog.dismiss();});open.setAllCaps(false);open.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);open.setMinHeight(dp(48));card.addView(open);
+        LinearLayout actions=new LinearLayout(this);
+        actions.addView(button(isFavorite?"Убрать ★":"Добавить ★",()->{if(!history.setFavorite(t,!isFavorite)){Toast.makeText(this,"В избранном не больше 12 подключений",Toast.LENGTH_SHORT).show();return;}saveHistory();renderHistory(content,dialog);}),new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(button("Удалить запись",()->{new AlertDialog.Builder(this).setTitle("Удалить сохранённую запись?").setMessage("Только из списка подключений. Файлы на компьютере не изменятся.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{history.remove(t);saveHistory();renderHistory(content,dialog);}).show();}),new LinearLayout.LayoutParams(0,-2,1));card.addView(actions);
+    }
+    private void selectTarget(SmbHistory.Target t){
+        clearSecret();host.setText(t.host);share.setText(t.share);domain.setText("");user.setText("");password.setText("");
+        state.setText("Выбрано подключение. Введи логин и пароль.");user.requestFocus();
+    }
+    private SmbHistory.Target currentTarget(){return new SmbHistory.Target(address,shareName);}
+    private void updateFavoriteLabel(){favorite.setText(history.isFavorite(currentTarget())?"★ В избранном · убрать":"☆ В избранное");}
+    private void toggleCurrentFavorite(){if(busy||!connected)return;SmbHistory.Target t=currentTarget();if(!history.setFavorite(t,!history.isFavorite(t))){state.setText("В избранном не больше 12 подключений.");return;}saveHistory();updateFavoriteLabel();}
+
+    private void connect(){if(busy)return;String ip=host.getText().toString().trim();String sh=share.getText().toString().trim(),u=user.getText().toString().trim();if(!SmbHistory.validHost(ip)||!simple(sh)||u.isEmpty()||password.length()==0){state.setText("Укажи частный IPv4, имя шары, логин и пароль.");return;}address=ip;shareName=sh;login=u;realm=domain.getText().toString().trim();clearSecret();secret=password.getText().toString().toCharArray();password.setText("");browse("");}
     private SmbConfig config(){return SmbConfig.builder().withTimeout(8,TimeUnit.SECONDS).withSoTimeout(8,TimeUnit.SECONDS).withSigningRequired(true).withEncryptData(true).withDfsEnabled(false).build();}
     private interface Operation<T>{T execute(DiskShare s)throws Exception;}
     private <T>T session(Operation<T> operation)throws Exception{char[] pwd=secret.clone();try(SMBClient client=new SMBClient(config());Connection conn=client.connect(address);Session session=conn.authenticate(new AuthenticationContext(login,pwd,realm));DiskShare disk=(DiskShare)session.connectShare(shareName)){return operation.execute(disk);}finally{Arrays.fill(pwd,'\0');}}
     private String join(String base,String name){return base.isEmpty()?name:base+"\\"+name;}
     private void up(){if(busy||!connected)return;if(path.isEmpty()){disconnect();return;}int i=path.lastIndexOf('\\');browse(i<0?"":path.substring(0,i));}
     private void clearSecret(){if(secret!=null){Arrays.fill(secret,'\0');secret=null;}}
-    private void disconnect(){if(busy){state.setText("Дождись окончания операции.");return;}connected=false;clearSecret();currentFiles.clear();rows.removeAllViews();form.setVisibility(View.VISIBLE);browser.setVisibility(View.GONE);state.setText("Отключено. Пароль не сохранён.");}
+    private void disconnect(){if(busy){state.setText("Дождись окончания операции.");return;}connected=false;clearSecret();currentFiles.clear();rows.removeAllViews();formScroll.setVisibility(View.VISIBLE);browser.setVisibility(View.GONE);state.setText("Отключено. Пароль не сохранён.");}
     private static boolean dir(FileIdBothDirectoryInformation f){return (f.getFileAttributes()&0x10)!=0;}
     private void browse(String target){if(busy||secret==null)return;busy=true;state.setText("Открываю папку…");worker.execute(()->{try{
         List<FileIdBothDirectoryInformation> files=session(s->s.list(target));ArrayList<FileIdBothDirectoryInformation> filtered=new ArrayList<>();for(FileIdBothDirectoryInformation f:files)if(simple(f.getFileName()))filtered.add(f);
-        runOnUiThread(()->{if(closed||isFinishing())return;busy=false;path=target;connected=true;currentFiles=filtered;form.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);render();state.setText("Подключено · "+address);listScroll.scrollTo(0,0);});
-    }catch(Exception e){runOnUiThread(()->{if(closed)return;busy=false;state.setText("Нет доступа. Проверь имя папки, логин, пароль и SMB2/3.");});}});}
+        runOnUiThread(()->{if(closed||isFinishing())return;busy=false;boolean initial=!connected;path=target;connected=true;currentFiles=filtered;if(initial){history.recordSuccess(currentTarget());saveHistory();}updateFavoriteLabel();formScroll.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);render();state.setText("Подключено · "+address);listScroll.scrollTo(0,0);});
+    }catch(Exception e){runOnUiThread(()->{if(closed)return;busy=false;if(!connected)clearSecret();state.setText("Нет доступа. Проверь имя папки, логин, пароль и SMB2/3.");});}});}
     private static String size(long n){if(n<0)return "";if(n<1024)return n+" Б";if(n<1048576)return String.format(Locale.ROOT,"%.1f КБ",n/1024d);if(n<1073741824L)return String.format(Locale.ROOT,"%.1f МБ",n/1048576d);return String.format(Locale.ROOT,"%.1f ГБ",n/1073741824d);}
     private void render(){if(!connected||busy)return;rows.removeAllViews();breadcrumb.setText(shareName+(path.isEmpty()?"":" / "+path.replace('\\','/')));details.setText(address+" · "+currentFiles.size()+" элементов · "+(ascending?"А–Я":"Я–А"));
         List<FileIdBothDirectoryInformation> files=new ArrayList<>(currentFiles);files.sort((a,b)->{if(dir(a)!=dir(b))return dir(a)?-1:1;int c=a.getFileName().compareToIgnoreCase(b.getFileName());return ascending?c:-c;});
