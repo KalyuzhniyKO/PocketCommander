@@ -24,6 +24,13 @@ if len(sys.argv)>2 and sys.argv[2]=='denied':
 
 with TemporaryDirectory(dir='.') as tmp:
     Path(tmp,'fixture.txt').write_text('synthetic file\n')
+    texts=Path(tmp,'text-fixtures');texts.mkdir()
+    (texts/'utf8.txt').write_bytes(('synthetic line 1\n'+'QA text \u041a\u0438\u0457\u0432\n') .encode('utf-8'))
+    (texts/'utf16.txt').write_bytes('synthetic UTF16 \u0416'.encode('utf-16'))
+    (texts/'empty.txt').write_bytes(b'')
+    (texts/'limit.txt').write_bytes(b'x'*(1024*1024))
+    (texts/'oversize.txt').write_bytes(b'x'*(1024*1024+5))
+    (texts/'binary.txt').write_bytes(b'PK\x03\x04synthetic')
     s=SimpleSMBServer(listenAddress='127.0.0.1',listenPort=int(sys.argv[1]));s.setSMB2Support(True);s.setLogFile('')
     s.addCredential('fixture',1000,compute_lmhash('fixture!').hex(),compute_nthash('fixture!').hex())
     s.addShare('DATA',tmp,'Synthetic data',readOnly='yes');s.addShare('ARCHIVE$',tmp,'Synthetic hidden data',readOnly='yes')

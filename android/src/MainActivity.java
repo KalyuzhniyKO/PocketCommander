@@ -177,7 +177,7 @@ public class MainActivity extends LocalizedActivity {
             double cpu=m.optDouble("cpu_percent",Double.NaN);
             if(Double.isFinite(cpu)&&cpu>=0&&cpu<=100)metric(l,getString(R.string.main_cpu),getString(R.string.main_percent, Math.round(cpu)),cpu);
             longMetric(l,getString(R.string.main_ram),m.optLong("ram_used",-1),m.optLong("ram_total",-1));
-            longMetric(l,getString(R.string.main_disk),m.optLong("disk_used",-1),m.optLong("disk_total",-1));
+            diskMetrics(l,m);
             long uptime=m.optLong("uptime_s",-1);int count=m.optInt("cpu_count",0);
             if(uptime>=0||count>0){
                 String info=(uptime>=0?getString(R.string.main_uptime, uptime/86400,uptime%86400/3600):"");
@@ -189,7 +189,7 @@ public class MainActivity extends LocalizedActivity {
         }else if(!getString(R.string.main_pending).equals(status)){
             ui.add(l,ui.text(getString(R.string.main_unreachable_help),13,ui.palette.MUTED,false),8);
         }
-        Button files=ui.button(getString(R.string.main_open_files),PocketUi.Kind.SECONDARY,()->startActivity(new Intent(this,SmbActivity.class).putExtra("host",d.optString("address"))));
+        Button files=ui.button(getString(R.string.main_open_files),PocketUi.Kind.SECONDARY,()->startActivity(new Intent(this,SmbActivity.class).putExtra("host",d.optString("address")).putExtra("pc_name",d.optString("name"))));
         files.setContentDescription(getString(R.string.main_open_files_named, d.optString("name")));
         Button menu=ui.button(getString(R.string.main_actions),PocketUi.Kind.QUIET,()->deviceMenu(d,m,index));
         menu.setContentDescription(getString(R.string.main_actions_named, d.optString("name")));ui.row(l,14,files,menu);
@@ -209,6 +209,19 @@ public class MainActivity extends LocalizedActivity {
             if("remove".equals(command))remove(index);
             else control(d,command,labels.get(which));
         }).setNegativeButton(getString(R.string.close),null).show();
+    }
+    private void diskMetrics(LinearLayout l,JSONObject data){
+        Integer physical=DiskMetrics.windowsDiskCount(data);
+        if(physical!=null)ui.add(l,ui.text(getString(R.string.disk_windows_count,physical),14,ui.palette.MUTED,true),12);
+        DiskMetrics disks=DiskMetrics.parse(data);
+        if(disks.legacy||disks.volumes.isEmpty()){
+            longMetric(l,getString(R.string.disk_system_only),data.optLong("disk_used",-1),data.optLong("disk_total",-1));
+            ui.add(l,ui.text(getString(disks.legacy?R.string.disk_update_agent:R.string.disk_unavailable),12,ui.palette.MUTED,false),5);
+            return;
+        }
+        ui.add(l,ui.text(getString(R.string.disk_mounted),14,ui.palette.MUTED,true),12);
+        for(DiskMetrics.Volume v:disks.volumes)longMetric(l,v.mount,v.used,v.total);
+        ui.add(l,ui.text(getString(disks.partial?R.string.disk_partial:R.string.disk_scope),12,ui.palette.MUTED,false),5);
     }
     private void longMetric(LinearLayout l,String name,long used,long total){
         if(total<=0||used<0||used>total)return;

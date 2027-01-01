@@ -22,7 +22,7 @@ class AgentTests(unittest.TestCase):
  def test_live_metrics(self):
   with self.request('/v1/status',self.config['token']) as response:
    d=json.load(response)
-  self.assertEqual(d['name'],'test PC');self.assertGreater(d['ram_total'],0);self.assertGreater(d['disk_total'],0);self.assertTrue(0<=d['cpu_percent']<=100);self.assertEqual(d['actions'],[])
+  self.assertEqual(d['name'],'test PC');self.assertGreater(d['ram_total'],0);self.assertGreater(d['disk_total'],0);self.assertTrue(0<=d['cpu_percent']<=100);self.assertEqual(d['actions'],[]);self.assertIsInstance(d['disks'],list);self.assertIsInstance(d['disks_partial'],bool)
  def test_no_auth(self):
   with self.assertRaises(urllib.error.HTTPError) as e:self.request('/v1/status')
   self.assertEqual(e.exception.code,401)

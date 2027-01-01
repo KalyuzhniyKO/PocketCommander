@@ -1,4 +1,4 @@
-# Pocket Commander 0.1.10 — рабочая редакция 01.01.2027
+# Pocket Commander 0.1.12 — рабочая редакция 01.01.2027
 
 Android-клиент для личных компьютеров, без внешнего облачного сервера. Состав: Android APK, кроссплатформенный Pocket Agent (Python), исходники, тесты.
 
@@ -117,3 +117,38 @@ permission is declined, or the QR window is unavailable, choose Enter code manua
 existing local Agent `pair` command. A discovered PC still requires an exactly matching address and port.
 Replacing a saved endpoint shows the previous TLS fingerprint and explicitly warns if it changed.
 The existing TLS certificate pinning, token authentication and network ports are unmodified.
+
+### Read text documents from SMB
+
+Tap a supported text file (for example TXT, LOG, CSV, JSON, XML, Markdown, INI, YAML or source code)
+and choose **Open text**. The built-in read-only viewer supports up to 1 MiB, native scrolling and
+pages for long documents, UTF-8 (including BOM) and UTF-16 with BOM. If unmarked UTF-8 is invalid
+but Windows-1251 decodes as plausible text, an explicit Windows-1251 action is offered.
+No automatic legacy encoding guess, document execution, WebView, external app, phone file save,
+or SMB write occurs. Word, PDF and other unsupported/binary formats are not opened as plain text;
+use the existing Download action when allowed. The preview is discarded when closed or backgrounded;
+cancel stops the preview workflow and closes the current read as soon as the bounded request returns.
+File size is checked on the same open SMB handle before and after reading; changes in size trigger retry.
+A same-size concurrent modification is not guaranteed to be an atomic snapshot.
+
+### Windows disk inventory
+
+The optional `windows_disk_count` metric is a count of OS-visible disk objects returned by the built-in read-only `Get-Disk` command. It is not a count of mounted volumes or a measurement of unmounted storage usage. Windows may omit dynamic disks; virtual disks can be reported as OS-visible devices. The count is absent while a query is pending or unavailable, refreshed no more than once per minute, with an 8-second background subprocess timeout. No serials, labels or identifiers are exported. Mounted-volume bars remain independent.
+
+### Fast SMB sign-in
+
+Open files from a PC card to see its paired name, exact IP, and only matching saved SMB accounts.
+Tap the labelled **Connect to … as …** button to explicitly authorize that account at that target.
+No password is loaded or sent merely by opening the screen, editing the address, or rendering a list.
+If multiple accounts match, each is a separate explicit action. The standalone SMB screen also lists
+saved computers when the address field is empty. For a new target, fill in the address, username
+and password; the optional domain is under Advanced settings. Use another account whenever desired.
+Saving/overwriting credentials still requires a successful non-guest sign-in and explicit acceptance.
+
+A favorite with exactly one saved account has an explicit share/account button that opens its root
+directly in one authenticated SMB connection (no preliminary share enumeration). If more than one
+account matches, the target is selected and the desired account is chosen. A denied or missing share
+after successful authentication falls back to the share list (or manual share name if enumeration is
+denied). Authentication failure never probes another saved account. Changing the selected address
+clears manually entered credentials; saved profiles remain bound to their exact host in the local vault.
+The displayed IP is not proof of a physical server's identity: verify the intended PC before tapping.

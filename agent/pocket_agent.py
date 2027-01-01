@@ -3,12 +3,14 @@ import argparse, base64, datetime, hashlib, hmac, ipaddress, json, os, platform,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import psutil
+from disk_metrics import snapshot as disk_snapshot
+from windows_disk_inventory import inventory as windows_disks
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-VERSION = "0.1.3"
+VERSION = "0.1.12"
 PRIVATE = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")]
 def private_address(value):
     ip = ipaddress.ip_address(value)
@@ -55,14 +57,18 @@ def available_actions(allow_lock=False, allow_power=False):
 def metrics(config, actions):
     mem = psutil.virtual_memory()
     disk = psutil.disk_usage(str(Path.home().anchor))
+    disks, disks_partial = disk_snapshot.get()
     try: battery=psutil.sensors_battery() if hasattr(psutil,"sensors_battery") else None
     except (OSError, NotImplementedError): battery=None
-    return {"version":VERSION,"name":config["name"],"hostname":socket.gethostname(),"os":platform.system(),"os_release":platform.release(),
+    result = {"version":VERSION,"name":config["name"],"hostname":socket.gethostname(),"os":platform.system(),"os_release":platform.release(),
       "utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"uptime_s":max(0,int(time.time()-psutil.boot_time())),
       "cpu_percent":psutil.cpu_percent(interval=.2),"cpu_count":psutil.cpu_count(),
-      "ram_used":mem.total-mem.available,"ram_total":mem.total,"disk_used":disk.used,"disk_total":disk.total,
+      "ram_used":mem.total-mem.available,"ram_total":mem.total,"disk_used":disk.used,"disk_total":disk.total,"disks":disks,"disks_partial":disks_partial,
       "battery_percent":None if battery is None else battery.percent,"battery_plugged":None if battery is None else battery.power_plugged,
       "actions":sorted(actions)}
+    count = windows_disks.get()
+    if count is not None: result["windows_disk_count"] = count
+    return result
 
 # Limits apply before HTTP authentication, including TLS handshakes on stalled sockets.
 MAX_CLIENTS = 16
