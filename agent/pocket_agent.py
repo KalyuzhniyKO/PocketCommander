@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-VERSION = "0.1.1"
+VERSION = "0.1.3"
 PRIVATE = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")]
 def private_address(value):
     ip = ipaddress.ip_address(value)
@@ -112,7 +112,7 @@ def main():
     parser=argparse.ArgumentParser(); parser.add_argument("--data",type=Path,default=Path.home()/".pocket-commander")
     sub=parser.add_subparsers(dest="command",required=True)
     setup=sub.add_parser("init");setup.add_argument("--name",required=True);setup.add_argument("--address",default="127.0.0.1");setup.add_argument("--port",default=8765,type=int)
-    run=sub.add_parser("serve");run.add_argument("--allow-lock",action="store_true");run.add_argument("--allow-power",action="store_true")
+    run=sub.add_parser("serve");run.add_argument("--allow-lock",action="store_true");run.add_argument("--allow-power",action="store_true");run.add_argument("--discover",action="store_true",help="Announce this private LAN PC via DNS-SD; never advertises token")
     sub.add_parser("pair")
     ns=parser.parse_args()
     if ns.command=="init":
@@ -123,8 +123,16 @@ def main():
     if ns.command=="pair":
         print(base64.urlsafe_b64encode(json.dumps(cfg,separators=(",",":")).encode()).decode());return
     srv=server(cfg,ns.data,ns.allow_lock,ns.allow_power)
-    print("Listening (TLS) on",cfg["address"],cfg["port"],flush=True)
-    try:srv.serve_forever()
+    announcement=None
+    try:
+        if ns.discover:
+            from discovery import Announcement
+            announcement=Announcement(cfg,VERSION)
+            print("LAN discovery enabled",flush=True)
+        print("Listening (TLS) on",cfg["address"],cfg["port"],flush=True)
+        srv.serve_forever()
     except KeyboardInterrupt:pass
-    finally:srv.server_close()
+    finally:
+        if announcement is not None:announcement.close()
+        srv.server_close()
 if __name__=="__main__":main()
