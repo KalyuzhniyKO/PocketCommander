@@ -25,10 +25,10 @@ final class Updater {
     private static boolean CLEANED_ORPHANS;
     private final UpdateTiming timing=new UpdateTiming();
     private TextView indicator;
-    private String offeredVersion="";
+    private final UpdateOfferState offers=new UpdateOfferState();
     Updater(Activity a){owner=a;prefs=a.getSharedPreferences("release-check",0);}
     void bindStatus(TextView view){indicator=view;status(owner.getString(R.string.update_installed, installedVersion()));}
-    void resume(){active=true;if(timing.due(SystemClock.elapsedRealtime(),true,false,busy))check(false);}
+    void resume(){active=true;UpdateOfferState.Ready ready=offers.resume();if(ready!=null)offerInstall(ready.version,ready.sha);if(timing.due(SystemClock.elapsedRealtime(),true,false,busy))check(false);}
     void pause(){active=false;}
     void close(){closed=true;worker.shutdownNow();}
     void auto(){if(active&&timing.due(SystemClock.elapsedRealtime(),false,false,busy))check(false);}
@@ -62,8 +62,7 @@ final class Updater {
                     status(owner.getString(R.string.update_available, release.version));
                     // Automatic check/download on every cold start and on demand;
                     // never loop or force the OS installer past user consent.
-                    if(!manual&&release.version.equals(offeredVersion))return;
-                    offeredVersion=release.version;
+                    if(!manual&&offers.wasShown(release.version,release.sha256))return;
                     if(alreadyVerified){offerInstall(release.version,release.sha256);return;}
                     download(release);
                 });
@@ -74,7 +73,7 @@ final class Updater {
     private void cleanup(File dir)throws IOException{if(!CLEANED_ORPHANS){UpdateStage.pruneOrphans(dir);CLEANED_ORPHANS=true;}}
     private void verifyDigestAndApk(File apk,String version,String sha)throws Exception{MessageDigest d=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(apk)){byte[] b=new byte[65536];int n;long count=0;while((n=in.read(b))!=-1){count+=n;if(count>ReleasePolicy.MAX_APK||closed||Thread.currentThread().isInterrupted())throw new IOException();d.update(b,0,n);}}if(!hex(d.digest()).equals(sha))throw new SecurityException();verifyApk(apk,version);}
     private boolean isStaged(String version,String sha){try{return UpdateStage.file(UpdateStage.dir(owner.getFilesDir()),UpdateStage.name(version,sha)).isFile();}catch(Exception ignored){return false;}}
-    private void offerInstall(String version,String sha){if(closed||!active)return;status(owner.getString(R.string.update_ready, version));new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_offer, version)).setMessage(owner.getString(R.string.update_offer_message)).setNegativeButton(owner.getString(R.string.update_later),null).setPositiveButton(owner.getString(R.string.update_install),(d,w)->restoreInstall(version,sha)).show();}
+    private void offerInstall(String version,String sha){if(closed)return;if(!active){offers.defer(version,sha);return;}status(owner.getString(R.string.update_ready, version));new AlertDialog.Builder(owner).setTitle(owner.getString(R.string.update_offer, version)).setMessage(owner.getString(R.string.update_offer_message)).setNegativeButton(owner.getString(R.string.update_later),null).setPositiveButton(owner.getString(R.string.update_install),(d,w)->restoreInstall(version,sha)).show();offers.shown(version,sha);}
     private void download(ReleasePolicy.Release release){
         if(busy||closed)return;busy=true;status(owner.getString(R.string.update_downloading, release.version));say(owner.getString(R.string.update_checking_download));
         worker.execute(()->{File tmp=null;boolean locked=false;
@@ -105,8 +104,8 @@ final class Updater {
                     String staged=prefs.getString("staged_version","");boolean newest=true;try{newest=ReleasePolicy.compare(release.version,staged)>=0;}catch(IllegalArgumentException ignored){}
                     if(newest)prefs.edit().putString("staged_version",release.version).putString("staged_sha",release.sha256).apply();
                 }finally{if(c!=null)c.disconnect();}
-                owner.runOnUiThread(()->{busy=false;if(!closed&&active)offerInstall(release.version,release.sha256);});
-            }catch(Exception e){owner.runOnUiThread(()->{busy=false;offeredVersion="";if(!closed){status(owner.getString(R.string.update_verify_failed));say(owner.getString(R.string.update_rejected));}});}
+                owner.runOnUiThread(()->{busy=false;if(!closed)offerInstall(release.version,release.sha256);});
+            }catch(Exception e){owner.runOnUiThread(()->{busy=false;if(!closed){status(owner.getString(R.string.update_verify_failed));say(owner.getString(R.string.update_rejected));}});}
             finally{if(tmp!=null)tmp.delete();if(locked)STAGE_LOCK.unlock();}
         });
     }

@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/jars" "$work/dex" dist
 "$BUILD_TOOLS/aapt2" compile --dir android/res -o "$work/res.zip"
-"$BUILD_TOOLS/aapt2" link --rename-manifest-package com.pocketcommander.mobile.preview -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml --java "$work/generated" -o "$work/base.apk" "$work/res.zip"
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml --java "$work/generated" -o "$work/base.apk" "$work/res.zip"
 python3 - "$DEPENDENCY_DIR" "$work/jars" <<'PY'
 import hashlib,sys,zipfile
 from pathlib import Path
@@ -42,5 +42,16 @@ PY
 version=$(python3 -c 'import xml.etree.ElementTree as E; print(E.parse("android/AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
 out="dist/PocketCommander-$version.apk"
 test ! -e "$out"
-"$BUILD_TOOLS/apksigner" sign --ks "$POCKET_KEYSTORE" --ks-key-alias "$POCKET_KEY_ALIAS" --ks-pass env:POCKET_STORE_PASSWORD --key-pass env:POCKET_KEY_PASSWORD --out "$out" "$work/aligned.apk"
+"$BUILD_TOOLS/apksigner" sign --ks "$POCKET_KEYSTORE" --ks-key-alias "$POCKET_KEY_ALIAS" --ks-pass env:POCKET_STORE_PASSWORD --key-pass env:POCKET_KEY_PASSWORD --out "$work/signed.apk" "$work/aligned.apk"
+# Fail closed on the stable Android identity before publishing any release artifact.
+certs=$("$BUILD_TOOLS/apksigner" verify --print-certs "$work/signed.apk" | grep -E '^Signer #[0-9]+ certificate SHA-256 digest:')
+expected='Signer #1 certificate SHA-256 digest: fa4a52e48fdb1d965396c8e49d870ed6cc05ba03bd0b7f05d866685478ef33ec'
+[[ "$certs" == "$expected" ]] || { echo 'Wrong stable release certificate' >&2; exit 1; }
+package=$("$BUILD_TOOLS/aapt2" dump badging "$work/signed.apk" | grep '^package:')
+[[ "$package" == "package: name='com.pocketcommander.mobile' "* && "$package" == *"versionName='$version'"* ]] || { echo 'Wrong stable package or version' >&2; exit 1; }
+staged=$(mktemp "dist/.PocketCommander-$version.XXXXXX")
+trap 'rm -f -- "$staged"; rm -rf -- "$work"' EXIT
+cp "$work/signed.apk" "$staged"
+ln "$staged" "$out" # same filesystem; refuses to replace existing published artifact
+rm -f "$staged"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out"

@@ -6,7 +6,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import java.io.*;
 public final class UpdateProvider extends ContentProvider{
-    static final String AUTH="com.pocketcommander.mobile.preview.update";
+    static final String AUTH="com.pocketcommander.mobile.update";
     private String name(Uri u){return u!=null&&"content".equals(u.getScheme())&&AUTH.equals(u.getEncodedAuthority())&&u.getEncodedQuery()==null&&u.getEncodedFragment()==null?UpdateStage.nameFromPath(u.getEncodedPath()):null;}
     private File file(Uri u)throws FileNotFoundException{String n=name(u);if(n==null)throw new SecurityException();try{File f=UpdateStage.file(UpdateStage.dir(getContext().getFilesDir()),n);if(!f.isFile())throw new FileNotFoundException();return f;}catch(IOException e){throw new FileNotFoundException();}}
     @Override public boolean onCreate(){return true;}
