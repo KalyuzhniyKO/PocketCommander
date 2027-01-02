@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/jars" "$work/dex" dist
 "$BUILD_TOOLS/aapt2" compile --dir android/res -o "$work/res.zip"
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml --java "$work/generated" -o "$work/base.apk" "$work/res.zip"
+"$BUILD_TOOLS/aapt2" link --rename-manifest-package com.pocketcommander.mobile.preview -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml --java "$work/generated" -o "$work/base.apk" "$work/res.zip"
 python3 - "$DEPENDENCY_DIR" "$work/jars" <<'PY'
 import hashlib,sys,zipfile
 from pathlib import Path

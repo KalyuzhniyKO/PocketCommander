@@ -24,6 +24,16 @@ import com.hierynomus.mssmb2.*;
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
 
 public class SmbActivity extends LocalizedActivity {
+    private final FolderFilter filter = new FolderFilter();
+
+    private void searchFolder() {
+        if (busy) return;
+        FolderSearch.open(this, ui, filter, () -> {
+            render();
+            listScroll.scrollTo(0, 0);
+        });
+    }
+
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private PocketUi ui;
     private LinearLayout root, form, browser, rows; private TextView state,breadcrumb,details;private ScrollView listScroll;
@@ -95,7 +105,7 @@ public class SmbActivity extends LocalizedActivity {
         formScroll=new ScrollView(this);formScroll.setFillViewport(true);formScroll.addView(form);root.addView(formScroll,new LinearLayout.LayoutParams(-1,0,1));
         sharePane=column();LinearLayout shareBar=new LinearLayout(this);shareBar.addView(button(getString(R.string.refresh),()->enumerate()),new LinearLayout.LayoutParams(0,-2,1));shareBar.addView(button(getString(R.string.smb_more),()->shareOptions()),new LinearLayout.LayoutParams(0,-2,1));shareBar.addView(button(getString(R.string.smb_disconnect),()->disconnect()),new LinearLayout.LayoutParams(0,-2,1));sharePane.addView(shareBar);sharePane.addView(button(getString(R.string.smb_history_button),()->switchHistory()));sharePane.addView(text(getString(R.string.smb_share_title),24,ui.palette.FG,true));shareSubtitle=text("",14,ui.palette.MUTED,false);sharePane.addView(shareSubtitle);ScrollView shareScroll=new ScrollView(this);shareRows=column();shareScroll.addView(shareRows);sharePane.addView(shareScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(sharePane,new LinearLayout.LayoutParams(-1,0,1));sharePane.setVisibility(View.GONE);
         browser=column();LinearLayout toolbar=new LinearLayout(this);toolbar.addView(button(getString(R.string.smb_up),()->up()),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button(getString(R.string.refresh),()->browse(path)),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button(getString(R.string.smb_sort),()->{ascending=!ascending;render();}),new LinearLayout.LayoutParams(0,-2,1));toolbar.addView(button(getString(R.string.smb_disconnect),()->disconnect()),new LinearLayout.LayoutParams(0,-2,1));browser.addView(toolbar);
-        breadcrumb=text("",20,ui.palette.FG,true);breadcrumb.setPadding(dp(4),dp(6),dp(4),dp(2));breadcrumb.setMaxLines(2);browser.addView(breadcrumb);details=text("",13,ui.palette.MUTED,false);details.setPadding(dp(4),0,0,dp(8));browser.addView(details);favorite=button(getString(R.string.smb_favorite),()->toggleCurrentFavorite());browser.addView(favorite);browser.addView(button(getString(R.string.smb_history_button),()->switchHistory()));
+        breadcrumb=text("",20,ui.palette.FG,true);breadcrumb.setPadding(dp(4),dp(6),dp(4),dp(2));breadcrumb.setMaxLines(2);browser.addView(breadcrumb);details=text("",13,ui.palette.MUTED,false);details.setPadding(dp(4),0,0,dp(8));browser.addView(details);favorite=button(getString(R.string.smb_favorite),()->toggleCurrentFavorite());ui.row(browser,0,favorite,ui.button(getString(R.string.folder_search),PocketUi.Kind.SECONDARY,this::searchFolder));browser.addView(button(getString(R.string.smb_history_button),()->switchHistory()));
         listScroll=new ScrollView(this);rows=column();listScroll.addView(rows);browser.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(browser,new LinearLayout.LayoutParams(-1,0,1));browser.setVisibility(View.GONE);
         state=text(getString(R.string.smb_disconnected),14,ui.palette.ACCENT,false);state.setPadding(dp(3),dp(8),dp(3),0);root.addView(state);
         renderQuick();if(getIntent().getBooleanExtra(EXTRA_VAULT,false))root.post(()->showVault());
@@ -364,22 +374,24 @@ public class SmbActivity extends LocalizedActivity {
     private String join(String base,String name){return base.isEmpty()?name:base+"\\"+name;}
     private void up(){if(busy||!connected)return;if(path.isEmpty()){if(!catalogKnown){enumerate();return;}showShares();state.setText(getString(R.string.smb_choose_share));return;}int i=path.lastIndexOf('\\');browse(i<0?"":path.substring(0,i));}
     private void clearSecret(){if(secret!=null){Arrays.fill(secret,'\0');secret=null;}}
-    private void disconnect(){if(busy){state.setText(getString(R.string.smb_wait));return;}connected=false;choosing=false;offerSave=false;openPreferred=false;storedLogin=false;catalogKnown=false;favoriteFallback=false;editingProfile=null;preferredHost=null;preferredShare=null;clearSelection();clearSecret();hidePassword();password.setText("");availableShares.clear();shareRows.removeAllViews();currentFiles.clear();rows.removeAllViews();formScroll.setVisibility(View.VISIBLE);sharePane.setVisibility(View.GONE);browser.setVisibility(View.GONE);state.setText(getString(R.string.smb_logged_out));setLoginBusy(false);manualRequested=false;renderQuick();}
+    private void disconnect(){if(busy){state.setText(getString(R.string.smb_wait));return;}filter.set("");connected=false;choosing=false;offerSave=false;openPreferred=false;storedLogin=false;catalogKnown=false;favoriteFallback=false;editingProfile=null;preferredHost=null;preferredShare=null;clearSelection();clearSecret();hidePassword();password.setText("");availableShares.clear();shareRows.removeAllViews();currentFiles.clear();rows.removeAllViews();formScroll.setVisibility(View.VISIBLE);sharePane.setVisibility(View.GONE);browser.setVisibility(View.GONE);state.setText(getString(R.string.smb_logged_out));setLoginBusy(false);manualRequested=false;renderQuick();}
     private static boolean dir(FileIdBothDirectoryInformation f){return (f.getFileAttributes()&0x10)!=0;}
     private void browse(String target){if(busy||secret==null)return;busy=true;state.setText(getString(R.string.smb_opening));worker.execute(()->{try{
         SmbDirectoryLimit.Result<FileIdBothDirectoryInformation> result=session(s->SmbDirectoryReader.list(s,target));
         runOnUiThread(()->{if(closed||isFinishing())return;busy=false;showDirectory(target,result);});
     }catch(Exception e){runOnUiThread(()->{if(closed)return;busy=false;if(!connected&&!choosing)clearSecret();state.setText(getString(R.string.smb_folder_denied));});}});}
     private void showDirectory(String target,SmbDirectoryLimit.Result<FileIdBothDirectoryInformation> result){
-        boolean initial=!connected;path=target;connected=true;choosing=false;currentFiles=result.items;currentTruncated=result.truncated;
+        boolean initial=!connected;if(initial||!target.equals(path))filter.set("");path=target;connected=true;choosing=false;currentFiles=result.items;currentTruncated=result.truncated;
         if(initial){history.recordSuccess(currentTarget());saveHistory();}updateFavoriteLabel();formScroll.setVisibility(View.GONE);sharePane.setVisibility(View.GONE);browser.setVisibility(View.VISIBLE);render();state.setText(getString(R.string.smb_connected,address));listScroll.scrollTo(0,0);
     }
     private String size(long n){if(n<0)return "";if(n<1024)return getString(R.string.smb_size_bytes, n);if(n<1048576)return getString(R.string.smb_size_kb, n/1024d);if(n<1073741824L)return getString(R.string.smb_size_mb, n/1048576d);return getString(R.string.smb_size_gb, n/1073741824d);}
     private void render(){if(!connected||busy)return;rows.removeAllViews();breadcrumb.setText(shareName+(path.isEmpty()?"":" / "+path.replace('\\','/')));details.setText(getString(R.string.smb_items, address,currentFiles.size(),ascending?getString(R.string.smb_sort_asc):getString(R.string.smb_sort_desc)));
-        List<FileIdBothDirectoryInformation> files=new ArrayList<>(currentFiles);files.sort((a,b)->{if(dir(a)!=dir(b))return dir(a)?-1:1;int c=a.getFileName().compareToIgnoreCase(b.getFileName());return ascending?c:-c;});
+        List<FileIdBothDirectoryInformation> files=new ArrayList<>(currentFiles);files.removeIf(file -> !filter.matches(file.getFileName()));
+        if(filter.active()) details.append("\n"+getString(R.string.folder_matches,files.size(),filter.query()));
+        files.sort((a,b)->{if(dir(a)!=dir(b))return dir(a)?-1:1;int c=a.getFileName().compareToIgnoreCase(b.getFileName());return ascending?c:-c;});
         int count=0;for(FileIdBothDirectoryInformation f:files){if(++count>500){rows.addView(text(getString(R.string.smb_limit_files),14,ui.palette.MUTED,false));break;}String n=f.getFileName();boolean folder=dir(f);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(9),dp(10),dp(9));row.setBackground(ui.shape(ui.palette.CARD,12,ui.palette.BORDER));LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.bottomMargin=dp(4);rows.addView(row,l);
             ImageView icon=ui.fileIcon(folder);LinearLayout.LayoutParams iconParams=new LinearLayout.LayoutParams(dp(28),dp(28));iconParams.rightMargin=dp(12);row.addView(icon,iconParams);LinearLayout c=column();TextView name=text(n,16,ui.palette.FG,true);name.setMaxLines(2);c.addView(name);c.addView(text(folder?getString(R.string.smb_folder):size(f.getEndOfFile()),13,ui.palette.MUTED,false));row.addView(c,new LinearLayout.LayoutParams(0,-2,1));row.addView(text(folder?"›":"↓",24,ui.palette.ACCENT,false));row.setMinimumHeight(dp(56));row.setOnClickListener(v->{if(folder)browse(join(path,n));else fileMenu(join(path,n),n,f.getEndOfFile());});
-        }if(currentTruncated)rows.addView(text(getString(R.string.smb_limit_files),14,ui.palette.MUTED,false));else if(count==0)rows.addView(text(getString(R.string.smb_empty_folder),17,ui.palette.MUTED,false));}
+        }if(currentTruncated)rows.addView(text(getString(R.string.smb_limit_files),14,ui.palette.MUTED,false));else if(count==0&&!filter.active())rows.addView(text(getString(R.string.smb_empty_folder),17,ui.palette.MUTED,false));}
     private void fileMenu(String remote,String name,long len){
         if(busy){state.setText(getString(R.string.smb_wait));return;}
         String lower=name.toLowerCase(Locale.ROOT);boolean image=lower.matches(".*\\.(png|jpe?g|webp|gif)$");

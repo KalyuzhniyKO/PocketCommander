@@ -347,4 +347,9 @@
     <string name="sftp_connection_failed">Не удалось подключиться к SSH/SFTP с безопасными алгоритмами. Проверь адрес, службу и настройки сервера.</string>
     <string name="sftp_auth_failed">Вход не выполнен. Проверь логин, пароль и разрешённый способ входа.</string>
     <string name="sftp_read_failed">Чтение не удалось. Проверь права доступа и доступность папки или файла.</string>
+    <string name="folder_search">Поиск в папке</string>
+    <string name="folder_hint">Имя или расширение</string>
+    <string name="folder_find">Найти</string>
+    <string name="folder_clear">Сбросить</string>
+    <string name="folder_matches">Совпадений: %1$d · %2$s</string>
 </resources>

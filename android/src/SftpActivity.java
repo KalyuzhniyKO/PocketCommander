@@ -12,6 +12,16 @@ import java.util.concurrent.*;
 
 /** Native, local SFTP browser. No saved SSH credentials, shell, command or remote/local write actions. */
 public final class SftpActivity extends LocalizedActivity {
+    private final FolderFilter filter = new FolderFilter();
+
+    private void searchFolder() {
+        if (busy) return;
+        FolderSearch.open(this, ui, filter, () -> {
+            render();
+            listScroll.scrollTo(0, 0);
+        });
+    }
+
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private PocketUi ui;private LinearLayout root,form,browser,rows,observedPane,passwordPane;
     private ScrollView formScroll,listScroll;private EditText host,port,user,expected,password;
@@ -55,7 +65,7 @@ public final class SftpActivity extends LocalizedActivity {
         refreshButton=ui.button(getString(R.string.refresh),PocketUi.Kind.SECONDARY,()->{if(current!=null)browse(current.path);});
         homeButton=ui.button(getString(R.string.sftp_home),PocketUi.Kind.SECONDARY,()->{if(homePath!=null)browse(homePath);});
         disconnectButton=ui.button(getString(R.string.smb_disconnect),PocketUi.Kind.QUIET,()->disconnect());
-        ui.row(browser,10,upButton,refreshButton);ui.row(browser,6,homeButton,disconnectButton);
+        ui.row(browser,10,upButton,refreshButton);ui.row(browser,6,homeButton,disconnectButton,ui.button(getString(R.string.folder_search),PocketUi.Kind.SECONDARY,this::searchFolder));
         listScroll=new ScrollView(this);rows=ui.column();listScroll.addView(rows);browser.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));root.addView(browser,new LinearLayout.LayoutParams(-1,0,1));browser.setVisibility(View.GONE);
         status=ui.text(getString(R.string.sftp_ready),14,ui.palette.FG,false);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);ui.add(root,status,8);
         cancelButton=ui.button(getString(R.string.sftp_cancel_connection),PocketUi.Kind.SECONDARY,()->cancelOperation());ui.add(root,cancelButton,6);cancelButton.setVisibility(View.GONE);
@@ -154,7 +164,7 @@ public final class SftpActivity extends LocalizedActivity {
             runOnUiThread(()->{
                 if(!finishOperation(token))return;
                 if(token.cancelled()||!resumed||!connection.alive()){boolean cancelled=token.cancelled()||!resumed;disconnect();status.setText(getString(cancelled?R.string.sftp_cancelled:R.string.sftp_connection_failed));return;}
-                if(result==null){status.setText(getString(message));return;}current=result;render();status.setText(getString(R.string.sftp_connected,connectedEndpoint.title()));
+                if(result==null){status.setText(getString(message));return;}if(current==null||!result.path.equals(current.path))filter.set("");current=result;render();status.setText(getString(R.string.sftp_connected,connectedEndpoint.title()));
             });
         });
     }
@@ -163,9 +173,15 @@ public final class SftpActivity extends LocalizedActivity {
         String info=getString(R.string.sftp_items,current.entries.size());
         if(current.truncated)info+="\n"+getString(R.string.sftp_truncated,SftpConnection.MAX_ENTRIES);
         if(current.skipped>0)info+="\n"+getString(R.string.sftp_skipped,current.skipped);
+        if(filter.active()){
+            int matches=0;
+            for(SftpConnection.Entry item:current.entries) if(filter.matches(item.name)) matches++;
+            info+="\n"+getString(R.string.folder_matches,matches,filter.query());
+        }
         summary.setText(info);
         if(current.entries.isEmpty()){ui.add(rows,ui.text(getString(R.string.smb_empty_folder),16,ui.palette.MUTED,false),12);return;}
         for(SftpConnection.Entry entry:current.entries){
+            if(!filter.matches(entry.name)) continue;
             String type=entry.type==SftpConnection.Type.DIRECTORY?getString(R.string.smb_folder):entry.type==SftpConnection.Type.LINK?getString(R.string.sftp_symlink):entry.type==SftpConnection.Type.FILE?size(entry.size):getString(R.string.sftp_other);
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(ui.dp(12),ui.dp(10),ui.dp(12),ui.dp(10));row.setBackground(ui.shape(ui.palette.CARD,12,ui.palette.BORDER));row.setMinimumHeight(ui.dp(56));
             ImageView icon=ui.fileIcon(entry.type==SftpConnection.Type.DIRECTORY);LinearLayout.LayoutParams iconParams=new LinearLayout.LayoutParams(ui.dp(28),ui.dp(28));iconParams.rightMargin=ui.dp(12);row.addView(icon,iconParams);
@@ -216,7 +232,7 @@ public final class SftpActivity extends LocalizedActivity {
     }
     private void disconnect(){
         if(busy){cancelOperation();return;}
-        closeText();SftpConnection old=remote;remote=null;current=null;homePath=null;connectedEndpoint=null;
+        closeText();SftpConnection old=remote;remote=null;filter.set("");current=null;homePath=null;connectedEndpoint=null;
         if(connectionToken!=null){connectionToken.cancel();connectionToken=null;}dispose(old);
         browser.setVisibility(View.GONE);formScroll.setVisibility(View.VISIBLE);status.setVisibility(View.VISIBLE);password.setText("");status.setText(getString(R.string.sftp_ready));
     }

@@ -347,4 +347,9 @@
     <string name="sftp_connection_failed">Could not connect to SSH/SFTP using secure algorithms. Check the address, service and server settings.</string>
     <string name="sftp_auth_failed">Sign-in failed. Check username, password and allowed authentication method.</string>
     <string name="sftp_read_failed">Could not read. Check access rights and folder or file availability.</string>
+    <string name="folder_search">Search folder</string>
+    <string name="folder_hint">Name or extension</string>
+    <string name="folder_find">Search</string>
+    <string name="folder_clear">Clear</string>
+    <string name="folder_matches">Matches: %1$d · %2$s</string>
 </resources>

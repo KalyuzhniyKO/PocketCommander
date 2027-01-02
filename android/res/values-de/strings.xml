@@ -347,4 +347,9 @@
     <string name="sftp_connection_failed">SSH/SFTP-Verbindung mit sicheren Algorithmen fehlgeschlagen. Adresse, Dienst und Servereinstellungen prüfen.</string>
     <string name="sftp_auth_failed">Anmeldung fehlgeschlagen. Benutzername, Passwort und erlaubte Authentifizierung prüfen.</string>
     <string name="sftp_read_failed">Lesen fehlgeschlagen. Zugriffsrechte und Verfügbarkeit von Ordner oder Datei prüfen.</string>
+    <string name="folder_search">Ordner durchsuchen</string>
+    <string name="folder_hint">Name oder Dateiendung</string>
+    <string name="folder_find">Suchen</string>
+    <string name="folder_clear">Zurücksetzen</string>
+    <string name="folder_matches">Treffer: %1$d · %2$s</string>
 </resources>
